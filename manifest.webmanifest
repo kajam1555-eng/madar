@@ -1,0 +1,60 @@
+{
+  "name": "المدار | لوحة المهام الأسبوعية",
+  "short_name": "المدار",
+  "description": "لوحة مهامك الأسبوعية من الأحد إلى الخميس بالتاريخ الهجري والميلادي: إضافة المهام بالصوت، تذكيرات بأجراس مميزة، حالات المهام، ملخص أسبوعي، ونسخ احتياطي. لمديري المدارس والمعلمين والموظفين وللاستخدام الشخصي.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEEDE7",
+  "theme_color": "#0B4F43",
+  "categories": [
+    "productivity",
+    "education"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "إضافة مهمة بالصوت",
+      "short_name": "بالصوت",
+      "url": "./#voice",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "مهمة جديدة",
+      "short_name": "مهمة",
+      "url": "./#new",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "id": "./",
+  "prefer_related_applications": false
+}
