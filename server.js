@@ -95,11 +95,16 @@ function checkCat_(sid, cat) {
   limit_('c' + sid, 10, 900);
   const s = get_('staff/' + sid);
   if (!s || !active_(s)) throw new Error('هذا الاسم غير متاح للدخول، راجع مدير المدرسة.');
+  const mine = get_('secrets/' + sid) || {}, v = String(cat || '').toUpperCase().replace(/\s/g, '');
+  if (mine.key) { if (v !== mine.key) throw new Error('رمز الدخول غير صحيح. تأكد من رمزك الشخصي (8 خانات).'); return s; }
   const sec = get_('secrets/cat-' + catKey_(s));
-  if (!sec) throw new Error('لم يفعّل مدير المدرسة رموز الفئات بعد.');
-  if (String(cat || '').toUpperCase() !== sec.code) throw new Error('رمز الفئة غير صحيح أو لا يخص فئتك (' + CATNAME[catKey_(s)] + ').');
+  if (!sec) throw new Error('لم يُولَّد رمز دخولك بعد، راجع مدير المدرسة.');
+  if (v !== sec.code) throw new Error('رمز الدخول غير صحيح.');
   return s;
 }
+/* رمز دخول شخصي فريد (8 خانات) — للمنسوبين، ومستقبلًا للطلاب وأولياء الأمور */
+function usedKeys_() { const sc = coll_('secrets'), u = {}; Object.keys(sc).forEach(function (k) { if (sc[k].key) u[sc[k].key] = 1; if (sc[k].code && k.indexOf('cat-') === 0) u[sc[k].code] = 1; }); return u; }
+function newKey_(used) { for (;;) { const c = catCode_(); if (!used[c]) { used[c] = 1; return c; } } }
 
 
 /* ---------- اللجان والفرق ---------- */
@@ -305,23 +310,31 @@ function api(action, a) {
           return { secrets: out };
         });
       case 'newPin':
-        return lock_(function () { const code = pin_(); put_('secrets/' + a.sid, { code: code }); return { code: code }; });
+        return lock_(function () { const code = pin_(), x = get_('secrets/' + a.sid) || {}; x.code = code; put_('secrets/' + a.sid, x); return { code: code, key: x.key || '' }; });
+      case 'genKeys':
+        return lock_(function () {
+          const staff = coll_('staff'), used = usedKeys_(), out = {}, e = [];
+          const ids = a.sid ? [a.sid] : Object.keys(staff);
+          ids.forEach(function (id) { if (!staff[id]) return; const x = get_('secrets/' + id) || {}; if (x.key && !a.force && !a.sid) return; x.key = newKey_(used); if (!x.code) x.code = pin_(); e.push(['secrets/' + id, x]); out[id] = x; });
+          putMany_(e);
+          return { secrets: out };
+        });
       case 'addStaff':
         return lock_(function () {
           const all = coll_('staff'), d = Object.assign({}, a.data || {});
           const id = 's' + Date.now().toString(36) + rnd_(3, 'abcdefghijkmnpqrstuvwxyz23456789');
           d.order = d.order || (Math.max.apply(null, [0].concat(Object.keys(all).map(function (k) { return all[k].order || 0; }))) + 1);
           d.releasedAt = d.releasedAt || 0;
-          put_('staff/' + id, d); const code = pin_(); put_('secrets/' + id, { code: code });
-          return { id: id, code: code };
+          put_('staff/' + id, d); const code = pin_(), key = newKey_(usedKeys_()); put_('secrets/' + id, { code: code, key: key });
+          return { id: id, code: code, key: key };
         });
       case 'delStaff':
         return lock_(function () { ['staff/', 'secrets/', 'acks/', 'mails/'].forEach(function (p) { del_(p + a.sid); }); return { ok: true }; });
       case 'seed':
         return lock_(function () {
           if (Object.keys(coll_('staff')).length) throw new Error('يوجد منسوبون مسبقًا.');
-          const e = [];
-          SEED.forEach(function (s) { const d = Object.assign({}, s); const id = d.id; delete d.id; e.push(['staff/' + id, d]); e.push(['secrets/' + id, { code: pin_() }]); });
+          const e = [], used = usedKeys_();
+          SEED.forEach(function (s) { const d = Object.assign({}, s); const id = d.id; delete d.id; e.push(['staff/' + id, d]); e.push(['secrets/' + id, { code: pin_(), key: newKey_(used) }]); });
           Object.keys(CATNAME).forEach(function (k) { if (!get_('secrets/cat-' + k)) e.push(['secrets/cat-' + k, { code: catCode_(), cat: CATNAME[k] }]); });
           putMany_(e);
           seedCom_();
