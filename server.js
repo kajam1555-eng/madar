@@ -72,8 +72,38 @@ function pin_() { return String(10000 + (parseInt(Utilities.getUuid().replace(/-
 function mask_(m) { const p = String(m || '').split('@'); return p[1] ? p[0].slice(0, 2) + '•••@' + p[1] : ''; }
 function validMail_(m) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m || ''); }
 function limit_(key, max, sec, msg) { const n = Number(CACHE.get('L' + key) || 0); if (n >= max) throw new Error(msg || 'محاولات كثيرة، انتظر قليلًا ثم أعد المحاولة.'); CACHE.put('L' + key, String(n + 1), sec); }
-function token_(o) { const t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''); CACHE.put('T' + t, JSON.stringify(o), 21600); return t; }
-function who_(t) { if (!t) return null; const v = CACHE.get('T' + t); if (!v) return null; CACHE.put('T' + t, v, 21600); return JSON.parse(v); }
+/* الدخول مرة واحدة: رمز جهاز دائم (سنة) محفوظ مُجزّأً في الجدول، ويُلغى تلقائيًا عند تغيير رمز المنسوب أو إيقافه أو تغيير كلمة مرور المدير */
+const DEV_MS = 365 * 86400000;
+function devKey_(t) { return 'devs/' + hash_('dev:' + t).slice(0, 40); }
+function admVer_() { return String(PROPS.getProperty('ADMIN_HASH') || '').slice(0, 12); }
+function stamp_(o) {
+  if (o.role === 'admin') o.v = admVer_();
+  else if (o.sid) o.k = (get_('secrets/' + o.sid) || {}).key || '';
+  return o;
+}
+function valid_(o) {
+  if (!o) return false;
+  if (o.role === 'admin') return o.v === admVer_();
+  const s = get_('staff/' + o.sid); if (!s || !active_(s)) return false;
+  const k = (get_('secrets/' + o.sid) || {}).key || '';
+  return !o.k || !k || o.k === k;
+}
+function token_(o) {
+  const t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  stamp_(o); CACHE.put('T' + t, JSON.stringify(o), 21600);
+  try { put_(devKey_(t), { o: o, at: Date.now() }); } catch (e) {}
+  return t;
+}
+function who_(t) {
+  if (!t) return null;
+  let o = null; const v = CACHE.get('T' + t);
+  if (v) o = JSON.parse(v);
+  else { const d = get_(devKey_(t)); if (d && !d.out && Date.now() - (d.at || 0) < DEV_MS) o = d.o; }
+  if (!valid_(o)) return null;
+  CACHE.put('T' + t, JSON.stringify(o), 21600);
+  return o;
+}
+function logout_(t) { if (!t) return; CACHE.remove('T' + t); const k = devKey_(t); if (get_(k)) put_(k, { out: true, at: 0 }); }
 function active_(s) { return s.active !== undefined && s.active !== null ? !!s.active : !s.outside; }
 const CATKEY = { principal: 'lead', deputy_school: 'dep', deputy_students: 'dep', counselor: 'guide', health: 'guide', activity: 'guide', teacher: 'teach', sped: 'teach' };
 function catKey_(s) { return CATKEY[(s.roles || [])[0]] || 'admin'; }
@@ -142,8 +172,10 @@ function api(action, a) {
   try {
     const t = who_(a.tt), adm = who_(a.ta);
     switch (action) {
+      case 'logout':
+        logout_(a.tt); logout_(a.ta); return { ok: true };
       case 'boot':
-        return { staff: pubStaff_(false), cfg: cfg_(), adminSet: !!PROPS.getProperty('ADMIN_HASH'), url: ScriptApp.getService().getUrl(), srv: SRC, ver: 7 };
+        return { staff: pubStaff_(false), cfg: cfg_(), adminSet: !!PROPS.getProperty('ADMIN_HASH'), url: ScriptApp.getService().getUrl(), srv: SRC, ver: 8 };
       case 'adminSetup':
         return lock_(function () {
           if (PROPS.getProperty('ADMIN_HASH')) throw new Error('كلمة مرور المدير مُعدّة مسبقًا.');
