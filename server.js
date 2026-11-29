@@ -143,7 +143,7 @@ function api(action, a) {
     const t = who_(a.tt), adm = who_(a.ta);
     switch (action) {
       case 'boot':
-        return { staff: pubStaff_(false), cfg: cfg_(), adminSet: !!PROPS.getProperty('ADMIN_HASH'), url: ScriptApp.getService().getUrl(), srv: SRC };
+        return { staff: pubStaff_(false), cfg: cfg_(), adminSet: !!PROPS.getProperty('ADMIN_HASH'), url: ScriptApp.getService().getUrl(), srv: SRC, ver: 7 };
       case 'adminSetup':
         return lock_(function () {
           if (PROPS.getProperty('ADMIN_HASH')) throw new Error('كلمة مرور المدير مُعدّة مسبقًا.');
