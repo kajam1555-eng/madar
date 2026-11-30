@@ -418,7 +418,7 @@ function defDcfg_() {
   Object.keys(sf).forEach(function (id) {
     const s = sf[id]; if (!active_(s)) return;
     const r = s.roles || [], n = nA_(s.name), j = nA_(s.job);
-    if (r.indexOf('principal') >= 0) add(id, ['perm', 'tabs', 'view', 'call', 'late', 'duty', 'circ', 'maint', 'canteen']);
+    if (r.indexOf('principal') >= 0) add(id, ['perm', 'tabs', 'view', 'call', 'late', 'duty', 'circ', 'maint']);
     if (/زهير/.test(n) || /سكرتير/.test(j)) add(id, ['circ']);
     if (r.indexOf('health') >= 0) add(id, ['canteen']);
     if (r.indexOf('deputy_students') >= 0) add(id, ['perm', 'view', 'call']);
@@ -500,7 +500,7 @@ function dApi_(action, a, t, adm) {
       mustStaff();
       const d = a.date ? okDate_(a.date) : today_(), cs = classes_(), pub = {};
       Object.keys(cs).forEach(function (k) { pub[k] = cs[k]; });
-      const out = { today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: get_('duty/main') || null, cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
+      const out = { today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
       out.ev.log = feed_(d, audOf_(t, adm));
       return out;
     }
@@ -618,7 +618,7 @@ function dApi_(action, a, t, adm) {
     }
     case 'dFP': { need_(caps, 'tabs'); const d = okDate_(a.date || today_()); return lock_(function () { const e = ev_(d); if (a.v) e.fp[a.key] = { at: nowHM_() }; else delete e.fp[a.key]; put_('ev/' + d, e); return { ok: true, ev: evOut_(e) }; }); }
     case 'dDutyMark': { need_(caps, 'duty'); const d = okDate_(a.date || today_()); if (a.v && ['P', 'L', 'A', 'E'].indexOf(a.v) < 0) throw new Error('حالة غير صحيحة.'); return lock_(function () { const e = ev_(d); if (a.v) e.duty[a.key] = { v: a.v, at: nowHM_() }; else delete e.duty[a.key]; put_('ev/' + d, e); return { ok: true, ev: evOut_(e) }; }); }
-    case 'dDuty': { need_(caps, 'duty'); return lock_(function () { const x = a.duty || {}; if (!Array.isArray(x.cols) || !Array.isArray(x.rows)) throw new Error('بيانات غير صحيحة.'); put_('duty/main', { cols: x.cols.slice(0, 12), rows: x.rows.slice(0, 7), sup: String(x.sup || ''), note: String(x.note || '') }); return { ok: true }; }); }
+    case 'dDuty': { need_(caps, 'duty'); return lock_(function () { const x = a.duty || {}; if (!Array.isArray(x.cols) || !Array.isArray(x.rows)) throw new Error('بيانات غير صحيحة.'); const col = {}; Object.keys(x.colors || {}).slice(0, 12).forEach(function (k) { if (/^#[0-9a-fA-F]{6}$/.test(x.colors[k])) col[String(k).slice(0, 40)] = x.colors[k]; }); put_('duty/main', { cols: x.cols.slice(0, 12), rows: x.rows.slice(0, 7), sup: String(x.sup || ''), note: String(x.note || ''), colors: col }); return { ok: true }; }); }
     case 'dStats': {
       mustStaff(); if (caps.indexOf('admin') < 0 && !caps.some(function (k) { return ['view', 'tabs', 'perm', 'late', 'duty'].indexOf(k) >= 0; })) throw new Error('ليست لديك صلاحية للإحصائيات.');
       const from = okDate_(a.from), to = okDate_(a.to), m = load_(), days = {};
@@ -812,6 +812,7 @@ function fput_(a, t, adm) {
 function frows_(id) { const sh = fsheet_(); let r = []; try { r = sh.createTextFinder(id).matchEntireCell(true).findAll().map(function (c) { return c.getRow(); }); } catch (e) { const v = sh.getDataRange().getValues(); v.forEach(function (x, i) { if (x[0] === id) r.push(i + 1); }); } return { sh: sh, r: r }; }
 function fmeta_(id) { if (!/^f[0-9a-f]{14}$/.test(String(id || ''))) return null; const x = frows_(id); if (!x.r.length) return null; const v = x.sh.getRange(x.r[0], 1, 1, 4).getValues()[0]; try { return JSON.parse(v[3] || '{}'); } catch (e) { return {}; } }
 function fget_(id) { const x = frows_(id), parts = []; let meta = {}; x.r.forEach(function (r) { const v = x.sh.getRange(r, 1, 1, 4).getValues()[0]; parts[Number(v[1])] = v[2]; if (v[3]) try { meta = JSON.parse(v[3]); } catch (e) {} }); return { name: meta.name, type: meta.type, data: parts.join('') }; }
+function dutyFix_() { const du = get_('duty/main'); if (!du) return null; const j = JSON.stringify(du); if (j.indexOf('حسن المطر') < 0) return du; const fixed = JSON.parse(j.split('حسن المطر').join('حسن الصفار')); try { lock_(function () { put_('duty/main', fixed); }); } catch (e) {} return fixed; }
 function addDay_(d, n) { const p = d.split('-').map(Number); const x = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); return x.toISOString().slice(0, 10); }
 function defRes_() { const sf = coll_('staff'), find = function (re, role) { return Object.keys(sf).filter(function (id) { const s = sf[id]; return active_(s) && ((role && (s.roles || []).indexOf(role) >= 0) || (re && re.test(nA_(s.name)))); })[0] || ''; };
   return { lrc: { n: 'مركز مصادر التعلم', subj: '*', sup: find(null, 'lrc') }, chem: { n: 'مختبر الكيمياء', subj: 'كيمياء', sup: find(/ضامري/) }, phys: { n: 'مختبر الفيزياء', subj: 'فيزياء', sup: find(/جارالله.*الزهراني/) }, bio: { n: 'مختبر الأحياء', subj: 'أحياء', sup: find(/حمدي/) }, comp: { n: 'معمل الحاسب الآلي', subj: 'حاسب', sup: '' } }; }
