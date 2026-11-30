@@ -717,13 +717,14 @@ function dApi_(action, a, t, adm) {
         put_('fam/main', F); return { ok: true, fam: F.list }; });
     }
     case 'dAnnSet': {
-      if (caps.indexOf('admin') < 0 && caps.indexOf('circ') < 0) throw new Error('ليست لديك صلاحية.');
+      if (!annOK_(t, adm)) throw new Error('إرسال الإعلانات من صلاحية مدير المدرسة والوكلاء والموجهين الطلابيين ورائد النشاط والموجه الصحي.');
       return lock_(function () { const A = get_('ann/main') || { list: [] };
-        if (a.del) A.list = A.list.filter(function (x) { return x.id !== a.del; });
-        else { const x = a.item || {}; if (!String(x.text || '').trim()) throw new Error('اكتب نص الإعلان.'); const r = { id: x.id || Utilities.getUuid().slice(0, 8), text: String(x.text).slice(0, 300), from: String(x.from || ''), to: String(x.to || ''), aud: ['all', 'staff', 'fam'].indexOf(x.aud) >= 0 ? x.aud : 'all', color: String(x.color || 'gold').slice(0, 10), by: adm ? 'مدير المدرسة' : sname_(t.sid) }; const i = A.list.findIndex(function (y) { return y.id === r.id; }); if (i >= 0) A.list[i] = r; else A.list.unshift(r); A.list = A.list.slice(0, 50); }
+        const own = function (id) { const o = A.list.find(function (y) { return y.id === id; }); if (o && !adm && o.sid !== t.sid) throw new Error('يمكنك تعديل إعلاناتك فقط.'); };
+        if (a.del) { own(a.del); A.list = A.list.filter(function (x) { return x.id !== a.del; }); }
+        else { const x = a.item || {}; if (!String(x.text || '').trim()) throw new Error('اكتب نص الإعلان.'); if (x.id) own(x.id); const r = { id: x.id || Utilities.getUuid().slice(0, 8), text: String(x.text).slice(0, 300), from: String(x.from || ''), to: String(x.to || ''), aud: ['all', 'staff', 'fam'].indexOf(x.aud) >= 0 ? x.aud : 'all', color: String(x.color || 'gold').slice(0, 10), by: adm ? 'مدير المدرسة' : sname_(t.sid), sid: adm ? '' : String(t.sid || '') }; const i = A.list.findIndex(function (y) { return y.id === r.id; }); if (i >= 0) A.list[i] = r; else A.list.unshift(r); A.list = A.list.slice(0, 50); }
         put_('ann/main', A); return { ok: true, list: A.list }; });
     }
-    case 'dAnnList': { if (caps.indexOf('admin') < 0 && caps.indexOf('circ') < 0) throw new Error('ليست لديك صلاحية.'); return { list: (get_('ann/main') || { list: [] }).list }; }
+    case 'dAnnList': { if (!annOK_(t, adm)) throw new Error('ليست لديك صلاحية.'); return { list: (get_('ann/main') || { list: [] }).list, mine: adm ? '*' : String(t.sid || '') }; }
     case 'dCircSave': {
       if (caps.indexOf('admin') < 0 && caps.indexOf('circ') < 0) throw new Error('ليست لديك صلاحية لإصدار التعاميم.');
       return lock_(function () { const x = a.item || {}; if (!String(x.title || '').trim()) throw new Error('اكتب عنوان التعميم.');
@@ -850,6 +851,8 @@ function frows_(id) { const sh = fsheet_(); let r = []; try { r = sh.createTextF
 function fmeta_(id) { if (!/^f[0-9a-f]{14}$/.test(String(id || ''))) return null; const x = frows_(id); if (!x.r.length) return null; const v = x.sh.getRange(x.r[0], 1, 1, 4).getValues()[0]; try { return JSON.parse(v[3] || '{}'); } catch (e) { return {}; } }
 function fget_(id) { const x = frows_(id), parts = []; let meta = {}; x.r.forEach(function (r) { const v = x.sh.getRange(r, 1, 1, 4).getValues()[0]; parts[Number(v[1])] = v[2]; if (v[3]) try { meta = JSON.parse(v[3]); } catch (e) {} }); return { name: meta.name, type: meta.type, data: parts.join('') }; }
 function dutyFix_() { const du = get_('duty/main'); if (!du) return null; const j = JSON.stringify(du); if (j.indexOf('حسن المطر') < 0) return du; const fixed = JSON.parse(j.split('حسن المطر').join('حسن الصفار')); try { lock_(function () { put_('duty/main', fixed); }); } catch (e) {} return fixed; }
+const ANN_ROLES = ['principal', 'deputy_school', 'deputy_students', 'counselor', 'activity', 'health'];
+function annOK_(t, adm) { if (adm) return true; if (!t || !t.sid) return false; const s = get_('staff/' + t.sid); return !!s && (s.roles || []).some(function (r) { return ANN_ROLES.indexOf(r) >= 0; }); }
 function isRole_(t, r) { if (!t || !t.sid) return false; const s = get_('staff/' + t.sid); return !!s && (s.roles || []).indexOf(r) >= 0; }
 function addDay_(d, n) { const p = d.split('-').map(Number); const x = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); return x.toISOString().slice(0, 10); }
 function defRes_() { const sf = coll_('staff'), find = function (re, role) { return Object.keys(sf).filter(function (id) { const s = sf[id]; return active_(s) && ((role && (s.roles || []).indexOf(role) >= 0) || (re && re.test(nA_(s.name)))); })[0] || ''; };
