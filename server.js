@@ -23,10 +23,12 @@ function load_() {
   const v = sh.getDataRange().getValues();
   MEM = { sh: sh, rows: {} };
   for (let i = 1; i < v.length; i++) {
-    if (v[i][0]) { try { MEM.rows[v[i][0]] = { r: i + 1, d: JSON.parse(v[i][1] || '{}') }; } catch (e) {} }
+    if (v[i][0]) MEM.rows[v[i][0]] = row_(i + 1, v[i][1]);
   }
   return MEM;
 }
+/* تحليل JSON عند الحاجة فقط (تسريع كل طلب) */
+function row_(r, raw) { return { r: r, s: raw, _d: undefined, get d() { if (this._d === undefined) { try { this._d = JSON.parse(this.s || '{}'); } catch (e) { this._d = {}; } } return this._d; }, set d(v) { this._d = v; } }; }
 function get_(p) { const m = load_(); return m.rows[p] ? m.rows[p].d : null; }
 function coll_(c) {
   const m = load_(), o = {};
@@ -37,7 +39,7 @@ function put_(p, d) {
   const m = load_(), j = JSON.stringify(d);
   if (j.length > 49000) throw new Error('حجم البيانات أكبر من المسموح، صغّر الصورة.');
   if (m.rows[p]) { m.sh.getRange(m.rows[p].r, 2, 1, 2).setValues([[j, new Date()]]); m.rows[p].d = d; }
-  else { m.sh.appendRow([p, j, new Date()]); m.rows[p] = { r: m.sh.getLastRow(), d: d }; }
+  else { m.sh.appendRow([p, j, new Date()]); m.rows[p] = row_(m.sh.getLastRow(), j); m.rows[p].d = d; }
 }
 function putMany_(entries) {
   const m = load_(), add = [];
@@ -173,6 +175,7 @@ function api(action, a) {
   a = a || {};
   try {
     const t = who_(a.tt), adm = who_(a.ta);
+    if (action === 'dBatch') return { r: (a.calls || []).slice(0, 16).map(function (c) { return api(c[0], Object.assign({}, c[1] || {}, { ta: a.ta, tt: a.tt })); }) };
     if (/^d[A-Z]/.test(action)) return dApi_(action, a, t && t.role !== 'admin' ? t : null, adm && adm.role === 'admin' ? adm : null);
     if (action === 'stuLogin') return { token: stuLogin_(a.code) };
     if (action === 'stuMe') return stuMe_(t && (t.role === 's' || t.role === 'p') ? t : null);
@@ -389,7 +392,7 @@ function api(action, a) {
    الاستدعاء، حضور المعلمين والانتظار، المناوبة، الإحصائيات، التنبيهات
    ===================================================================== */
 const TZ = 'Asia/Riyadh';
-const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh'];
+const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate'];
 const ABS_TYPES = ['مرضي', 'اضطراري', 'إجازة استثنائية', 'ولادة', 'وفاة', 'مهمة رسمية', 'أخرى'];
 const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
 const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
@@ -418,15 +421,15 @@ function defDcfg_() {
   Object.keys(sf).forEach(function (id) {
     const s = sf[id]; if (!active_(s)) return;
     const r = s.roles || [], n = nA_(s.name), j = nA_(s.job);
-    if (r.indexOf('principal') >= 0) add(id, ['perm', 'tabs', 'view', 'call', 'late', 'duty', 'circ', 'maint', 'exc', 'beh']);
+    if (r.indexOf('principal') >= 0) add(id, ['perm', 'tabs', 'view', 'call', 'late', 'duty', 'circ', 'maint', 'exc', 'beh', 'nabs']);
     if (/زهير/.test(n) || /سكرتير/.test(j)) add(id, ['circ']);
     if (r.indexOf('health') >= 0) add(id, ['canteen']);
-    if (r.indexOf('deputy_students') >= 0) add(id, ['perm', 'view', 'call', 'exc', 'beh']);
+    if (r.indexOf('deputy_students') >= 0) add(id, ['perm', 'view', 'call', 'exc', 'beh', 'nabs']);
     if (r.indexOf('deputy_school') >= 0) add(id, ['tabs', 'view', 'call', 'duty']);
     if (r.indexOf('counselor') >= 0) add(id, ['view', 'call']);
     if (r.indexOf('activity') >= 0 || r.indexOf('health') >= 0) add(id, ['call']);
     if (r.indexOf('guard') >= 0 || /حارس/.test(j)) add(id, ['guard']);
-    if (/باشا/.test(n)) add(id, ['late', 'perm', 'view', 'maint', 'canteen']);
+    if (/باشا/.test(n)) add(id, ['late', 'perm', 'view', 'maint', 'canteen', 'nlate']);
     if (/العوسي/.test(n)) add(id, ['duty', 'perm', 'view', 'exc', 'beh']);
   });
   return o;
@@ -539,7 +542,7 @@ function dApi_(action, a, t, adm) {
       });
     }
     case 'dLate': {
-      need_(caps, 'late'); const d = okDate_(a.date || today_()), f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
+      if (!(a.del && isDep_(t, adm))) need_(caps, 'late'); const d = okDate_(a.date || today_()), f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
       return lock_(function () {
         const e = ev_(d);
         if (a.del) { delete e.late[a.stu]; put_('ev/' + d, e); return { ok: true, ev: evOut_(e) }; }
@@ -550,7 +553,7 @@ function dApi_(action, a, t, adm) {
       });
     }
     case 'dPerm': {
-      need_(caps, 'perm'); const d = okDate_(a.date || today_()), f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
+      if (!(a.del && isDep_(t, adm))) need_(caps, 'perm'); const d = okDate_(a.date || today_()), f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
       return lock_(function () {
         const e = ev_(d);
         if (a.del) { delete e.perm[a.stu]; put_('ev/' + d, e); return { ok: true, ev: evOut_(e) }; }
@@ -664,25 +667,39 @@ function dApi_(action, a, t, adm) {
       return { exc: exc.slice(0, 400), health: hl, certs: ce.slice(0, 400), fam: (get_('fam/main') || { list: [] }).list };
     }
     case 'dExcSet': { need_(caps, 'exc'); if (a.st !== 'ok' && !String(a.reply || '').trim()) throw new Error('اذكر سبب الرفض.'); return lock_(function () { const k = 'pex/' + a.stu, L = get_(k) || { list: [] }, r = L.list.filter(function (x) { return x.id === a.id; })[0]; if (!r) throw new Error('غير موجود.'); r.st = a.st === 'ok' ? 'ok' : 'no'; r.reply = String(a.reply || '').slice(0, 300); r.by = adm ? 'مدير المدرسة' : sname_(t.sid); put_(k, L); const e = ev_(today_()); log_(e, 'excr', (r.st === 'ok' ? 'قُبل عذر الغياب ليوم ' : 'لم يُقبل عذر الغياب ليوم ') + r.d + (r.reply ? ' — ' + r.reply : ''), ['p:' + a.stu], { stu: a.stu }); put_('ev/' + today_(), e); return { ok: true }; }); }
+    case 'dAbsDel': { /* حذف غياب طالب في يوم: للمدير والوكلاء */
+      if (!isDep_(t, adm)) throw new Error('حذف الغياب لمدير المدرسة والوكلاء.'); const d = okDate_(a.date || today_());
+      return lock_(function () { const k = 'att/' + d, A = get_(k) || { c: {} }; let n = 0; Object.keys(A.c || {}).forEach(function (c) { Object.keys(A.c[c]).forEach(function (p) { const x = A.c[c][p].x || {}; if (x[a.stu] && (!a.p || String(a.p) === p)) { delete x[a.stu]; n++; } }); }); put_(k, A); return { ok: true, n: n, att: A }; });
+    }
+    case 'dNotify': { /* إرسال الغياب/التأخر/الاستئذان لأولياء الأمور: فردي أو جماعي */
+      const kind = a.kind === 'abs' ? 'abs' : a.kind === 'perm' ? 'perm' : 'late'; need_(caps, kind === 'abs' ? 'nabs' : 'nlate'); const d = okDate_(a.date || today_());
+      return lock_(function () { const e = ev_(d); e.sent = e.sent || {}; e.sent[kind] = e.sent[kind] || {}; let n = 0;
+        (a.list || []).slice(0, 400).forEach(function (stu) { const f = findStu_(stu); if (!f) return; const txt = kind === 'abs' ? 'نفيدكم بغياب ابنكم ' + f.s.n + ' (' + f.c.name + ') اليوم' + (a.ps && a.ps[stu] ? ' عن الحصص: ' + a.ps[stu] : '') + '. نأمل تقديم العذر خلال ثلاثة أيام عمل.' : kind === 'late' ? 'نفيدكم بتأخر ابنكم ' + f.s.n + ' صباحًا' + (e.late[stu] ? '، ودخوله المدرسة الساعة ' + e.late[stu].t : '') + '.' : 'نفيدكم باستئذان ابنكم ' + f.s.n + (e.perm[stu] ? ' الساعة ' + e.perm[stu].t : '') + '.'; log_(e, 'n' + kind, txt, ['p:' + stu], { stu: stu }); e.sent[kind][stu] = Date.now(); n++; });
+        put_('ev/' + d, e); return { ok: true, n: n, ev: evOut_(e) }; });
+    }
+    case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
+      if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
+      const sid = String(a.sid || (t && t.sid) || ''); return { prof: get_('prof/' + sid) || {} };
+    }
     case 'dCert': {
-      mustStaff(); const f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
-      return lock_(function () { const k = 'cert/' + a.stu, L = get_(k) || { list: [] };
+      mustStaff(); const tS = a.tsid ? String(a.tsid) : '', tsf = tS ? get_('staff/' + tS) : null; if (tS && !tsf) throw new Error('المنسوب غير موجود.'); const f = tS ? { s: { n: tsf.name }, c: { name: '' } } : findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
+      return lock_(function () { const k = tS ? 'certt/' + tS : 'cert/' + a.stu, L = get_(k) || { list: [] };
         if (a.del) { L.list = L.list.filter(function (x) { return !(x.id === a.del && (adm || x.bySid === (t && t.sid))); }); put_(k, L); return { ok: true }; }
         const r = { id: Utilities.getUuid().slice(0, 8), title: String(a.title || 'شهادة شكر وتقدير').slice(0, 80), reason: String(a.reason || '').slice(0, 400), byN: adm ? 'مدير المدرسة' : sname_(t.sid), bySid: t ? t.sid : '', at: Date.now(), d: today_(), st: adm ? 'ok' : 'pending' };
         if (adm) r.okAt = Date.now();
         L.list.unshift(r); put_(k, L); const e = ev_(today_());
-        if (adm) log_(e, 'cert', 'شهادة شكر وتقدير لابنكم ' + f.s.n + ': ' + r.title, ['p:' + a.stu, 's:' + a.stu], { stu: a.stu });
+        if (adm) log_(e, 'cert', tS ? 'شهادة شكر وتقدير لكم: ' + r.title : 'شهادة شكر وتقدير لابنكم ' + f.s.n + ': ' + r.title, tS ? ['sid:' + tS] : ['p:' + a.stu, 's:' + a.stu], tS ? {} : { stu: a.stu });
         else log_(e, 'certreq', 'طلب اعتماد شهادة شكر: ' + f.s.n + ' — من ' + r.byN, ['certok'], {});
         put_('ev/' + today_(), e); return { ok: true, cert: r }; });
     }
     case 'dCertOk': {
-      if (!adm) throw new Error('الاعتماد لمدير المدرسة.'); const f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
-      return lock_(function () { const k = 'cert/' + a.stu, L = get_(k) || { list: [] }, r = L.list.filter(function (x) { return x.id === a.id; })[0]; if (!r) throw new Error('غير موجود.');
+      if (!adm) throw new Error('الاعتماد لمدير المدرسة.'); const tS = a.tsid ? String(a.tsid) : '', f = tS ? { s: { n: sname_(tS) } } : findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
+      return lock_(function () { const k = tS ? 'certt/' + tS : 'cert/' + a.stu, L = get_(k) || { list: [] }, r = L.list.filter(function (x) { return x.id === a.id; })[0]; if (!r) throw new Error('غير موجود.');
         r.st = a.v === 'no' ? 'no' : 'ok'; r.okAt = Date.now(); r.note = String(a.note || '').slice(0, 200); put_(k, L); const e = ev_(today_());
-        if (r.st === 'ok') log_(e, 'cert', 'شهادة شكر وتقدير لابنكم ' + f.s.n + ': ' + r.title, ['p:' + a.stu, 's:' + a.stu], { stu: a.stu });
+        if (r.st === 'ok') log_(e, 'cert', tS ? 'شهادة شكر وتقدير لكم: ' + r.title : 'شهادة شكر وتقدير لابنكم ' + f.s.n + ': ' + r.title, tS ? ['sid:' + tS] : ['p:' + a.stu, 's:' + a.stu], tS ? {} : { stu: a.stu });
         log_(e, 'certreq', (r.st === 'ok' ? 'اعتمد المدير شهادة ' : 'لم يعتمد المدير شهادة ') + f.s.n, ['sid:' + r.bySid], {}); put_('ev/' + today_(), e); return { ok: true }; });
     }
-    case 'dCertList': { mustStaff(); const all = coll_('cert'), o = []; Object.keys(all).forEach(function (stu) { (all[stu].list || []).forEach(function (x) { if (adm || x.bySid === (t && t.sid) || caps.indexOf('view') >= 0) o.push(Object.assign({ stu: stu }, x)); }); }); o.sort(function (p, q) { return q.at - p.at; }); return { list: o.slice(0, 500) }; }
+    case 'dCertList': { mustStaff(); const all = coll_('cert'), o = []; Object.keys(all).forEach(function (stu) { (all[stu].list || []).forEach(function (x) { if (adm || x.bySid === (t && t.sid) || caps.indexOf('view') >= 0) o.push(Object.assign({ stu: stu }, x)); }); }); const tc = coll_('certt'); Object.keys(tc).forEach(function (s0) { (tc[s0].list || []).forEach(function (x) { if (adm || x.bySid === (t && t.sid) || caps.indexOf('view') >= 0 || (s0 === (t && t.sid) && x.st === 'ok')) o.push(Object.assign({ tsid: s0 }, x)); }); }); o.sort(function (p, q) { return q.at - p.at; }); return { list: o.slice(0, 500) }; }
     case 'dExempt': { if (caps.indexOf('admin') < 0) need_(caps, 'tabs'); return lock_(function () { const c = dcfg_(); c.exempt = (a.list || []).map(String).slice(0, 80); put_('dcfg/main', c); return { ok: true, exempt: c.exempt }; }); }
     case 'dRegProc': {
       if (caps.indexOf('admin') < 0 && caps.indexOf('exc') < 0 && caps.indexOf('view') < 0) throw new Error('ليست لديك صلاحية.');
@@ -692,7 +709,7 @@ function dApi_(action, a, t, adm) {
       return lock_(function () { const k = 'regp/' + a.stu, L = get_(k) || { list: [] };
         if (a.del) L.list = L.list.filter(function (x) { return x.id !== a.del; });
         else { const r = { id: Utilities.getUuid().slice(0, 8), d: today_(), kind: String(a.kind || 'abs'), act: String(a.act || '').slice(0, 200), note: String(a.note || '').slice(0, 1500), n: String(a.n || ''), byN: adm ? 'مدير المدرسة' : sname_(t.sid), at: Date.now() }; L.list.unshift(r);
-          if (a.notify) { const e = ev_(today_()); log_(e, 'reg', 'إجراء مواظبة لابنكم ' + f.s.n + ': ' + r.act, ['p:' + a.stu], { stu: a.stu }); put_('ev/' + today_(), e); } }
+          if (a.ref) r.ref = 1; const e = ev_(today_()); if (a.notify) log_(e, 'reg', 'إجراء مواظبة لابنكم ' + f.s.n + ': ' + r.act, ['p:' + a.stu], { stu: a.stu }); if (a.ref) log_(e, 'reg', 'إحالة للموجه الطلابي لكثرة الغياب: ' + f.s.n + ' — ' + f.c.name + ' (' + r.act + ')', ['counselor'], { stu: a.stu }); put_('ev/' + today_(), e); }
         put_(k, L); return { ok: true, list: L.list }; });
     }
     case 'dBeh': {
@@ -888,6 +905,7 @@ function fget_(id) { const x = frows_(id), parts = []; let meta = {}; x.r.forEac
 function dutyFix_() { const du = get_('duty/main'); if (!du) return null; const j = JSON.stringify(du); if (j.indexOf('حسن المطر') < 0) return du; const fixed = JSON.parse(j.split('حسن المطر').join('حسن الصفار')); try { lock_(function () { put_('duty/main', fixed); }); } catch (e) {} return fixed; }
 const ANN_ROLES = ['principal', 'deputy_school', 'deputy_students', 'counselor', 'activity', 'health'];
 function annOK_(t, adm) { if (adm) return true; if (!t || !t.sid) return false; const s = get_('staff/' + t.sid); return !!s && (s.roles || []).some(function (r) { return ANN_ROLES.indexOf(r) >= 0; }); }
+function isDep_(t, adm) { return !!adm || isRole_(t, 'deputy_students') || isRole_(t, 'deputy_school') || isRole_(t, 'principal'); }
 function isRole_(t, r) { if (!t || !t.sid) return false; const s = get_('staff/' + t.sid); return !!s && (s.roles || []).indexOf(r) >= 0; }
 function addDay_(d, n) { const p = d.split('-').map(Number); const x = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); return x.toISOString().slice(0, 10); }
 function defRes_() { const sf = coll_('staff'), find = function (re, role) { return Object.keys(sf).filter(function (id) { const s = sf[id]; return active_(s) && ((role && (s.roles || []).indexOf(role) >= 0) || (re && re.test(nA_(s.name)))); })[0] || ''; };
