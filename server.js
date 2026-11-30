@@ -391,7 +391,8 @@ function api(action, a) {
 const TZ = 'Asia/Riyadh';
 const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view'];
 const ABS_TYPES = ['اضطراري', 'مرضي', 'ولادة', 'وفاة', 'أخرى'];
-const DEF_TIMES = [['07:15', '08:00'], ['08:00', '08:45'], ['08:45', '09:30'], ['09:55', '10:40'], ['10:40', '11:25'], ['11:25', '12:10'], ['12:35', '13:20']];
+const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
+const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function nowHM_() { return Utilities.formatDate(new Date(), TZ, 'HH:mm'); }
 function dow_(d) { const p = String(d).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay(); } /* 0 الأحد */
@@ -402,7 +403,9 @@ function dcfg_() {
   const c = get_('dcfg/main') || {};
   const d = defDcfg_();
   DCAPS.forEach(function (k) { if (!Array.isArray(c[k])) c[k] = d[k]; });
+  if (!Array.isArray(c.sched) || !c.sched.length) c.sched = DEF_SCHED;
   if (!Array.isArray(c.times) || c.times.length !== 7) c.times = DEF_TIMES;
+  c.sched.forEach(function (x) { if (x.p >= 1 && x.p <= 7) c.times[x.p - 1] = [x.f, x.t]; });
   if (!c.dayStart) c.dayStart = '06:40';
   if (!c.lateAfter) c.lateAfter = '07:15';
   return c;
@@ -620,7 +623,7 @@ function dApi_(action, a, t, adm) {
       });
       return { days: days };
     }
-    case 'dCfg': { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const c = dcfg_(), x = a.cfg || {}; DCAPS.forEach(function (k) { if (Array.isArray(x[k])) c[k] = x[k].map(String); }); if (Array.isArray(x.times) && x.times.length === 7) c.times = x.times; ['dayStart', 'lateAfter'].forEach(function (k) { if (x[k]) c[k] = String(x[k]); }); put_('dcfg/main', c); return { ok: true, cfg: c }; }); }
+    case 'dCfg': { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const c = dcfg_(), x = a.cfg || {}; DCAPS.forEach(function (k) { if (Array.isArray(x[k])) c[k] = x[k].map(String); }); if (Array.isArray(x.times) && x.times.length === 7) c.times = x.times; if (Array.isArray(x.sched)) { const hm = /^\d{2}:\d{2}$/; const sc = x.sched.slice(0, 24).filter(function (r) { return r && hm.test(r.f) && hm.test(r.t) && String(r.l || '').trim(); }).map(function (r) { const o = { l: String(r.l).trim().slice(0, 40), f: r.f, t: r.t }; const n = Number(r.p); if (n >= 1 && n <= 7) o.p = n; return o; }); if (!sc.length) throw new Error('أضف فترة واحدة على الأقل.'); c.sched = sc; sc.forEach(function (r) { if (r.p) c.times[r.p - 1] = [r.f, r.t]; }); } ['dayStart', 'lateAfter'].forEach(function (k) { if (x[k]) c[k] = String(x[k]); }); put_('dcfg/main', c); return { ok: true, cfg: c }; }); }
     case 'dImport': { /* استيراد الطلاب والجدول والمناوبة من ملفات Excel */
       if (!adm) throw new Error('للمدير فقط.');
       return lock_(function () {
