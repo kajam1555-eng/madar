@@ -641,7 +641,7 @@ function dApi_(action, a, t, adm) {
       const m = fmeta_(a.id); if (!m) throw new Error('الملف غير موجود.');
       const okS = caps.indexOf('admin') >= 0 || caps.indexOf('view') >= 0 || caps.indexOf('call') >= 0;
       const okP = t && (t.role === 'p' || t.role === 's') && m.st === t.st;
-      const okC = m.pub && t && t.role === 't';
+      const okC = (m.pub && t && t.role === 't') || (m.ann && (t || adm));
       if (!okS && !okP && !okC && !(t && t.sid && m.sid === t.sid)) throw new Error('ليست لديك صلاحية لهذا الملف.');
       return fget_(a.id);
     }
@@ -700,11 +700,11 @@ function dApi_(action, a, t, adm) {
       if (a.list) { if (!canRec && !isC && caps.indexOf('view') < 0) throw new Error('ليست لديك صلاحية.'); const all = coll_('beh'), o = []; Object.keys(all).forEach(function (stu) { (all[stu].list || []).forEach(function (x) { o.push(Object.assign({ stu: stu }, x)); }); }); o.sort(function (p, q) { return q.at - p.at; }); return { list: o, canRec: canRec, canTreat: canRec || isC }; }
       const f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.');
       return lock_(function () { const k = 'beh/' + a.stu, L = get_(k) || { list: [] };
-        if (a.treat) { if (!canRec && !isC) throw new Error('المعالجة للموجه الطلابي.'); const r = L.list.filter(function (x) { return x.id === a.treat; })[0]; if (!r) throw new Error('غير موجود.'); r.treat = r.treat || []; if (String(a.txt || '').trim()) r.treat.push({ d: today_(), txt: String(a.txt).slice(0, 500), byN: adm ? 'مدير المدرسة' : sname_(t.sid), at: Date.now() }); if (a.close) r.st = 'closed'; put_(k, L); return { ok: true }; }
+        if (a.treat) { if (!canRec && !isC) throw new Error('المعالجة للموجه الطلابي.'); const r = L.list.filter(function (x) { return x.id === a.treat; })[0]; if (!r) throw new Error('غير موجود.'); r.treat = r.treat || []; if (String(a.txt || '').trim()) r.treat.push({ d: today_(), txt: String(a.txt).slice(0, 1200), byN: adm ? 'مدير المدرسة' : sname_(t.sid), at: Date.now() }); if (a.close) r.st = 'closed'; put_(k, L); return { ok: true }; }
         if (!canRec) throw new Error('تسجيل المخالفات لوكيل شؤون الطلاب.');
         if (a.del) { L.list = L.list.filter(function (x) { return x.id !== a.del; }); put_(k, L); return { ok: true }; }
-        const x = a.item || {}; const deg = Math.min(5, Math.max(1, Number(x.deg || 1)));
-        const r = { id: Utilities.getUuid().slice(0, 8), d: okDate_(x.d || today_()), deg: deg, type: String(x.type || '').slice(0, 150), desc: String(x.desc || '').slice(0, 600), acts: String(x.acts || '').slice(0, 400), byN: adm ? 'مدير المدرسة' : sname_(t.sid), at: Date.now(), st: 'open', treat: [] };
+        const x = a.item || {}; const deg = Math.min(6, Math.max(1, Number(x.deg || 1)));
+        const r = { id: Utilities.getUuid().slice(0, 8), d: okDate_(x.d || today_()), deg: deg, type: String(x.type || '').slice(0, 150), desc: String(x.desc || '').slice(0, 600), acts: String(x.acts || '').slice(0, 1200), rep: Math.max(1, Math.min(9, Number(x.rep || 1))), byN: adm ? 'مدير المدرسة' : sname_(t.sid), at: Date.now(), st: 'open', treat: [] };
         L.list.unshift(r); put_(k, L);
         const e = ev_(today_()); log_(e, 'beh', 'مخالفة سلوكية (الدرجة ' + deg + '): ' + f.s.n + ' — ' + f.c.name + ' — ' + r.type, ['counselor'].concat(x.notify ? ['p:' + a.stu] : []), { stu: a.stu }); put_('ev/' + today_(), e);
         return { ok: true }; });
@@ -721,7 +721,7 @@ function dApi_(action, a, t, adm) {
       return lock_(function () { const A = get_('ann/main') || { list: [] };
         const own = function (id) { const o = A.list.find(function (y) { return y.id === id; }); if (o && !adm && o.sid !== t.sid) throw new Error('يمكنك تعديل إعلاناتك فقط.'); };
         if (a.del) { own(a.del); A.list = A.list.filter(function (x) { return x.id !== a.del; }); }
-        else { const x = a.item || {}; if (!String(x.text || '').trim()) throw new Error('اكتب نص الإعلان.'); if (x.id) own(x.id); const r = { id: x.id || Utilities.getUuid().slice(0, 8), text: String(x.text).slice(0, 300), from: String(x.from || ''), to: String(x.to || ''), aud: ['all', 'staff', 'fam'].indexOf(x.aud) >= 0 ? x.aud : 'all', color: String(x.color || 'gold').slice(0, 10), by: adm ? 'مدير المدرسة' : sname_(t.sid), sid: adm ? '' : String(t.sid || '') }; const i = A.list.findIndex(function (y) { return y.id === r.id; }); if (i >= 0) A.list[i] = r; else A.list.unshift(r); A.list = A.list.slice(0, 50); }
+        else { const x = a.item || {}; if (!String(x.text || '').trim()) throw new Error('اكتب نص الإعلان.'); if (x.id) own(x.id); const r = { id: x.id || Utilities.getUuid().slice(0, 8), text: String(x.text).slice(0, 300), from: String(x.from || ''), to: String(x.to || ''), aud: ['all', 'staff', 'fam'].indexOf(x.aud) >= 0 ? x.aud : 'all', color: String(x.color || 'gold').slice(0, 10), file: x.file && /^f[0-9a-f]{14}$/.test(String(x.file.id || '')) ? { id: String(x.file.id), name: String(x.file.name || 'مرفق').slice(0, 120), type: String(x.file.type || '').slice(0, 120) } : null, by: adm ? 'مدير المدرسة' : sname_(t.sid), sid: adm ? '' : String(t.sid || '') }; const i = A.list.findIndex(function (y) { return y.id === r.id; }); if (i >= 0) A.list[i] = r; else A.list.unshift(r); A.list = A.list.slice(0, 50); }
         put_('ann/main', A); return { ok: true, list: A.list }; });
     }
     case 'dAnnList': { if (!annOK_(t, adm)) throw new Error('ليست لديك صلاحية.'); return { list: (get_('ann/main') || { list: [] }).list, mine: adm ? '*' : String(t.sid || '') }; }
@@ -842,7 +842,7 @@ function fput_(a, t, adm) {
   const data = String(a.data || ''); if (!data || data.length > 6000000) throw new Error('حجم الملف كبير؛ الحد الأقصى نحو 4 ميجابايت.');
   if (!/^(image\/(jpeg|png|webp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/.test(String(a.type || ''))) throw new Error('يُقبل ملف PDF أو Word أو صورة فقط.');
   const id = 'f' + Utilities.getUuid().replace(/-/g, '').slice(0, 14), sh = fsheet_(), N = 45000, rows = [];
-  const meta = { pub: !!a.pub, name: String(a.name || 'ملف').slice(0, 120), type: a.type, size: Math.round(data.length * 0.75), st: t && t.st ? t.st : '', sid: t && t.sid ? t.sid : '', adm: !!adm, at: Date.now() };
+  const meta = { ann: !!a.ann && annOK_(t, adm), pub: !!a.pub, name: String(a.name || 'ملف').slice(0, 120), type: a.type, size: Math.round(data.length * 0.75), st: t && t.st ? t.st : '', sid: t && t.sid ? t.sid : '', adm: !!adm, at: Date.now() };
   for (let i = 0; i < data.length; i += N) rows.push([id, i / N, data.slice(i, i + N), i ? '' : JSON.stringify(meta)]);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
   return { id: id, name: meta.name, type: meta.type, size: meta.size };
@@ -859,7 +859,7 @@ function defRes_() { const sf = coll_('staff'), find = function (re, role) { ret
   return { lrc: { n: 'مركز مصادر التعلم', subj: '*', sup: find(null, 'lrc') }, chem: { n: 'مختبر الكيمياء', subj: 'كيمياء', sup: find(/ضامري/) }, phys: { n: 'مختبر الفيزياء', subj: 'فيزياء', sup: find(/جارالله.*الزهراني/) }, bio: { n: 'مختبر الأحياء', subj: 'أحياء', sup: find(/حمدي/) }, comp: { n: 'معمل الحاسب الآلي', subj: 'حاسب', sup: '' } }; }
 function teacherSubj_(sid) { const tt = tt_(); let o = ''; Object.keys(tt.t || {}).forEach(function (k) { if (tt.t[k].sid === sid) o += ' ' + (tt.t[k].subj || ''); }); const s = get_('staff/' + sid); return o + ' ' + (s ? s.job || '' : ''); }
 function annFor_(t, adm) { const A = (get_('ann/main') || { list: [] }).list, now = today_() + 'T' + nowHM_(); const fam = t && (t.role === 's' || t.role === 'p');
-  return A.filter(function (x) { return (!x.from || x.from <= now) && (!x.to || x.to >= now) && (x.aud === 'all' || (x.aud === 'fam' ? fam : !fam)); }).map(function (x) { return { id: x.id, text: x.text, color: x.color }; }); }
+  return A.filter(function (x) { return (!x.from || x.from <= now) && (!x.to || x.to >= now) && (x.aud === 'all' || (x.aud === 'fam' ? fam : !fam)); }).map(function (x) { return { id: x.id, text: x.text, color: x.color, file: x.file || null, by: x.by || '' }; }); }
 function circUnread_(t) { if (!t || t.role !== 't') return []; const all = coll_('circ'), o = []; Object.keys(all).forEach(function (k) { const c = all[k]; if ((c.sids || []).indexOf(t.sid) >= 0 && !(c.reads || {})[t.sid]) o.push({ id: c.id, title: c.title }); }); return o; }
 function subjOf_(job) { const j = String(job || ''); const m = j.match(/معلم\s+([^()،,]+?)(\s+و|$)/); return m ? m[1].replace(/^ال(?=تربية)/, '').trim() : ''; }
 function matchStaff_(name, sf) {
