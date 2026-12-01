@@ -671,6 +671,22 @@ function dApi_(action, a, t, adm) {
       return { exc: exc.slice(0, 400), health: hl, certs: ce.slice(0, 400), fam: (get_('fam/main') || { list: [] }).list };
     }
     case 'dExcSet': { need_(caps, 'exc'); if (a.st !== 'ok' && !String(a.reply || '').trim()) throw new Error('اذكر سبب الرفض.'); return lock_(function () { const k = 'pex/' + a.stu, L = get_(k) || { list: [] }, r = L.list.filter(function (x) { return x.id === a.id; })[0]; if (!r) throw new Error('غير موجود.'); r.st = a.st === 'ok' ? 'ok' : 'no'; r.reply = String(a.reply || '').slice(0, 300); r.by = adm ? 'مدير المدرسة' : sname_(t.sid); put_(k, L); const e = ev_(today_()); log_(e, 'excr', (r.st === 'ok' ? 'قُبل عذر الغياب ليوم ' : 'لم يُقبل عذر الغياب ليوم ') + r.d + (r.reply ? ' — ' + r.reply : ''), ['p:' + a.stu], { stu: a.stu }); put_('ev/' + today_(), e); return { ok: true }; }); }
+    case 'dArch': { /* أرشيف الطلاب المنقولين والمنسوبين */
+      if (!adm) throw new Error('الأرشيف لمدير المدرسة.');
+      if (a.list) { const S = coll_('arcs'), T = coll_('arct'); return { stu: Object.keys(S).map(function (k) { return Object.assign({ id: k }, S[k]); }).sort(function (p, q) { return q.at - p.at; }), staff: Object.keys(T).map(function (k) { const x = T[k]; return { id: k, name: (x.rec || {}).name, job: (x.rec || {}).job, at: x.at, reason: x.reason }; }).sort(function (p, q) { return q.at - p.at; }) }; }
+      return lock_(function () { const why = String(a.reason || '').slice(0, 200);
+        if (a.arch === 'stu') { const f = findStu_(a.id); if (!f) throw new Error('الطالب غير موجود.'); const K = get_('skey/' + f.c.id) || {};
+          put_('arcs/' + a.id, { rec: f.s, cls: f.c.id, cn: f.c.name, keys: K[a.id] || null, reason: why, at: Date.now() });
+          f.c.list = f.c.list.filter(function (x) { return x.i !== a.id; }); put_('cls/' + f.c.id, f.c); delete K[a.id]; put_('skey/' + f.c.id, K); MEM.fam = null; return { ok: true }; }
+        if (a.restore === 'stu') { const A = get_('arcs/' + a.id); if (!A) throw new Error('غير موجود في الأرشيف.'); const to = String(a.cls || A.cls), cs = classes_(); if (!cs[to]) throw new Error('الفصل غير موجود، اختر فصلًا آخر.');
+          const C = cs[to]; C.list = (C.list || []).filter(function (x) { return x.i !== a.id; }); C.list.push(A.rec); C.list.sort(function (p, q) { return p.n.localeCompare(q.n, 'ar'); }); put_('cls/' + to, C);
+          const K = get_('skey/' + to) || {}; K[a.id] = A.keys || { k: uKey_(allKeys_()), pk: uKey_(allKeys_()) }; put_('skey/' + to, K); del_('arcs/' + a.id); return { ok: true }; }
+        if (a.purge === 'stu') { ['arcs/', 'beh/', 'pex/', 'hlth/', 'cert/', 'regp/'].forEach(function (pfx) { del_(pfx + a.id); }); return { ok: true }; }
+        if (a.arch === 'staff') { const r = get_('staff/' + a.id); if (!r) throw new Error('المنسوب غير موجود.'); put_('arct/' + a.id, { rec: r, sec: get_('secrets/' + a.id), prof: get_('prof/' + a.id), reason: why, at: Date.now() }); ['staff/', 'secrets/', 'prof/'].forEach(function (pfx) { del_(pfx + a.id); }); return { ok: true }; }
+        if (a.restore === 'staff') { const A = get_('arct/' + a.id); if (!A) throw new Error('غير موجود في الأرشيف.'); put_('staff/' + a.id, A.rec); if (A.sec) put_('secrets/' + a.id, A.sec); if (A.prof) put_('prof/' + a.id, A.prof); del_('arct/' + a.id); return { ok: true }; }
+        if (a.purge === 'staff') { ['arct/', 'acks/', 'mails/', 'certt/'].forEach(function (pfx) { del_(pfx + a.id); }); return { ok: true }; }
+        throw new Error('عملية غير معروفة.'); });
+    }
     case 'dFamRev': { /* مراجعة طلبات ربط الأسر برقم ثانٍ */
       if (!adm && caps.indexOf('exc') < 0 && !isDep_(t, adm)) throw new Error('مراجعة ربط الأسر لوكيل شؤون الطلاب.');
       if (a.list) { const L = famLinks_().links; return { list: L.map(function (l) { const A = findStu_(l.a), B = findStu_(l.b); return Object.assign({}, l, { an: A ? A.s.n : '', ac: A ? A.c.name : '', ap: A ? A.s.p : '', bn: B ? B.s.n : '', bc: B ? B.c.name : '', bp: B ? B.s.p : '' }); }).sort(function (p, q) { return (p.ok || p.no ? 1 : 0) - (q.ok || q.no ? 1 : 0) || q.at - p.at; }) }; }
