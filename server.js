@@ -393,7 +393,7 @@ function api(action, a) {
    الاستدعاء، حضور المعلمين والانتظار، المناوبة، الإحصائيات، التنبيهات
    ===================================================================== */
 const TZ = 'Asia/Riyadh';
-const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate'];
+const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean'];
 const ABS_TYPES = ['مرضي', 'اضطراري', 'إجازة استثنائية', 'ولادة', 'وفاة', 'مهمة رسمية', 'أخرى'];
 const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
 const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
@@ -653,7 +653,7 @@ function dApi_(action, a, t, adm) {
       const m = fmeta_(a.id); if (!m) throw new Error('الملف غير موجود.');
       const okS = caps.indexOf('admin') >= 0 || caps.indexOf('view') >= 0 || caps.indexOf('call') >= 0;
       const okP = t && (t.role === 'p' || t.role === 's') && m.st === t.st;
-      const okC = (m.pub && t && t.role === 't') || (m.ann && (t || adm));
+      const okC = (m.pub && t && t.role === 't') || (m.ann && (t || adm)) || (m.cl && (caps.indexOf('clean') >= 0 || isDep_(t, adm)));
       if (!okS && !okP && !okC && !(t && t.sid && m.sid === t.sid)) throw new Error('ليست لديك صلاحية لهذا الملف.');
       return fget_(a.id);
     }
@@ -757,6 +757,23 @@ function dApi_(action, a, t, adm) {
       if (a.out) return lock_(function () { const V = get_(k) || { items: [] }; let nm = '', hs = ''; V.items.forEach(function (x) { if (x.id === a.out && !x.out) { x.out = nowHM_(); x.outBy = who; nm = x.n; hs = x.hs; } }); put_(k, V); return { ok: true }; });
       if (a.del) { if (!adm && !isRole_(t, 'principal')) throw new Error('الحذف لمدير المدرسة فقط.'); return lock_(function () { const V = get_(k) || { items: [] }; V.items = V.items.filter(function (x) { return x.id !== a.del; }); put_(k, V); return { ok: true }; }); }
       return { items: (get_(k) || { items: [] }).items, can: canW, del: !!adm || isRole_(t, 'principal'), hosts: canW ? hosts() : [] };
+    }
+    case 'dClean': { /* متابعة نظافة المدرسة */
+      mustStaff(); const can = adm || caps.indexOf('clean') >= 0 || isDep_(t, adm); if (!can) throw new Error('ليست لديك صلاحية متابعة النظافة.');
+      const AR = { wc: 'دورات المياه', cls: 'الفصول الدراسية', cor: 'الممرات', off: 'المكاتب', inn: 'الساحة الداخلية', out: 'الساحة الخارجية', gym: 'الصالة الرياضية', fld: 'الملعب' }, LV = ['', 'ضعيف', 'مقبول', 'جيد', 'جيد جدًا', 'ممتاز'];
+      const d = okDate_(a.date || today_()), k = 'clean/' + d, who = adm ? 'مدير المدرسة' : sname_(t.sid);
+      if (a.save) { if (d !== today_()) throw new Error('يُسجَّل التقييم في يومه فقط.');
+        const it = {}; Object.keys(AR).forEach(function (z) { const x = (a.items || {})[z]; if (!x) return; const sc = Math.round(Number(x.s)); if (!(sc >= 1 && sc <= 5)) return;
+          it[z] = { s: sc, n: String(x.n || '').slice(0, 300), ph: (Array.isArray(x.ph) ? x.ph : []).map(String).filter(function (f) { return /^f[0-9a-f]{14}$/.test(f); }).slice(0, 4) }; });
+        if (!Object.keys(it).length) throw new Error('قيّم مرفقًا واحدًا على الأقل.');
+        return lock_(function () { const C = get_(k) || { rounds: [] }, r = { id: 'c' + Date.now().toString(36), t: nowHM_(), rn: String(a.rn || '').slice(0, 30), by: who, sid: t && t.sid ? t.sid : '', items: it }; C.rounds.push(r); put_(k, C);
+          const bad = Object.keys(it).filter(function (z) { return it[z].s <= 2; }); if (bad.length) { const e = ev_(d); log_(e, 'clean', '🧹 تنبيه نظافة (' + (r.rn || r.t) + '): ' + bad.map(function (z) { return AR[z] + ' — ' + LV[it[z].s]; }).join('، '), ['admin', 'clean'], {}); put_('ev/' + d, e); }
+          return { ok: true }; }); }
+      if (a.del) { if (!adm && !isDep_(t, adm)) throw new Error('الحذف للمدير والوكلاء.'); return lock_(function () { const C = get_(k) || { rounds: [] }; C.rounds = C.rounds.filter(function (x) { return x.id !== a.del; }); put_(k, C); return { ok: true }; }); }
+      const days = [], base = new Date(d + 'T12:00:00'); for (let i = 29; i >= 0; i--) { const x = new Date(base.getTime() - i * 864e5), ds = Utilities.formatDate(x, TZ, 'yyyy-MM-dd'), C = get_('clean/' + ds); if (!C || !(C.rounds || []).length) continue;
+        const ag = {}; C.rounds.forEach(function (r) { Object.keys(r.items).forEach(function (z) { ag[z] = ag[z] || [0, 0]; ag[z][0] += r.items[z].s; ag[z][1]++; }); });
+        const av = {}; let tt = 0, nn = 0; Object.keys(ag).forEach(function (z) { av[z] = Math.round(ag[z][0] / ag[z][1] * 10) / 10; tt += ag[z][0]; nn += ag[z][1]; }); days.push({ d: ds, av: av, all: Math.round(tt / nn * 10) / 10, n: C.rounds.length }); }
+      return { rounds: (get_(k) || { rounds: [] }).rounds, days: days, del: !!adm || isDep_(t, adm) };
     }
     case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
       if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
@@ -988,7 +1005,7 @@ function fput_(a, t, adm) {
   const data = String(a.data || ''); if (!data || data.length > 6000000) throw new Error('حجم الملف كبير؛ الحد الأقصى نحو 4 ميجابايت.');
   if (!/^(image\/(jpeg|png|webp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/.test(String(a.type || ''))) throw new Error('يُقبل ملف PDF أو Word أو صورة فقط.');
   const id = 'f' + Utilities.getUuid().replace(/-/g, '').slice(0, 14), sh = fsheet_(), N = 45000, rows = [];
-  const meta = { ann: !!a.ann && annOK_(t, adm), pub: !!a.pub, name: String(a.name || 'ملف').slice(0, 120), type: a.type, size: Math.round(data.length * 0.75), st: t && t.st ? t.st : '', sid: t && t.sid ? t.sid : '', adm: !!adm, at: Date.now() };
+  const meta = { ann: !!a.ann && annOK_(t, adm), pub: !!a.pub, cl: !!a.cl, name: String(a.name || 'ملف').slice(0, 120), type: a.type, size: Math.round(data.length * 0.75), st: t && t.st ? t.st : '', sid: t && t.sid ? t.sid : '', adm: !!adm, at: Date.now() };
   for (let i = 0; i < data.length; i += N) rows.push([id, i / N, data.slice(i, i + N), i ? '' : JSON.stringify(meta)]);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
   return { id: id, name: meta.name, type: meta.type, size: meta.size };
