@@ -735,6 +735,17 @@ function dApi_(action, a, t, adm) {
       const d = okDate_(a.date || today_()); if (res.ok.length) lock_(function () { const e = ev_(d); e.wa = e.wa || {}; e.wa[kind] = e.wa[kind] || {}; res.ok.forEach(function (i) { e.wa[kind][i] = nowHM_(); }); put_('ev/' + d, e); });
       return res;
     }
+    case 'dVisit': { /* زيارات المدرسة — سجل تنظيم دخول الزوار */
+      mustStaff(); const can = adm || caps.indexOf('guard') >= 0 || caps.indexOf('perm') >= 0 || isDep_(t, adm); if (!can) throw new Error('لا تملك صلاحية سجل الزوار.');
+      const d = okDate_(a.date || today_()), k = 'vis/' + d, who = adm ? 'مدير المدرسة' : sname_(t.sid);
+      if (a.add) return lock_(function () { const V = get_(k) || { items: [] }, n = String(a.n || '').trim().slice(0, 80), ph = String(a.ph || '').replace(/\D/g, '');
+        if (n.split(/\s+/).length < 2) throw new Error('اكتب اسم الزائر الثلاثي.'); if (!/^05\d{8}$/.test(ph)) throw new Error('رقم الجوال 10 أرقام يبدأ بـ 05.');
+        const sig = String(a.sig || ''); if (sig && (!/^data:image\/png;base64,/.test(sig) || sig.length > 60000)) throw new Error('توقيع غير صالح.');
+        V.items.push({ id: 'v' + Date.now().toString(36), n: n, ph: ph, r: String(a.r || 'أخرى').slice(0, 40), rd: String(a.rd || '').slice(0, 200), h: String(a.h || '').slice(0, 80), t: nowHM_(), out: '', sig: sig, by: who }); put_(k, V); return { ok: true }; });
+      if (a.out) return lock_(function () { const V = get_(k) || { items: [] }; V.items.forEach(function (x) { if (x.id === a.out && !x.out) { x.out = nowHM_(); x.outBy = who; } }); put_(k, V); return { ok: true }; });
+      if (a.del) { if (!isDep_(t, adm)) throw new Error('الحذف للمدير والوكلاء فقط.'); return lock_(function () { const V = get_(k) || { items: [] }; V.items = V.items.filter(function (x) { return x.id !== a.del; }); put_(k, V); return { ok: true }; }); }
+      return { items: (get_(k) || { items: [] }).items, can: true, del: isDep_(t, adm) };
+    }
     case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
       if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
       const sid = String(a.sid || (t && t.sid) || ''); return { prof: get_('prof/' + sid) || {} };
