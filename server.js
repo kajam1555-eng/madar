@@ -735,16 +735,24 @@ function dApi_(action, a, t, adm) {
       const d = okDate_(a.date || today_()); if (res.ok.length) lock_(function () { const e = ev_(d); e.wa = e.wa || {}; e.wa[kind] = e.wa[kind] || {}; res.ok.forEach(function (i) { e.wa[kind][i] = nowHM_(); }); put_('ev/' + d, e); });
       return res;
     }
-    case 'dVisit': { /* زيارات المدرسة — سجل تنظيم دخول الزوار */
-      mustStaff(); const can = adm || caps.indexOf('guard') >= 0 || caps.indexOf('perm') >= 0 || isDep_(t, adm); if (!can) throw new Error('لا تملك صلاحية سجل الزوار.');
+    case 'dVisit': { /* زيارات المدرسة — يسجّلها حارس المدرسة */
+      mustStaff(); const canW = adm || caps.indexOf('guard') >= 0 || isRole_(t, 'guard'), canR = canW || isDep_(t, adm) || isRole_(t, 'counselor');
+      if (!canR) throw new Error('سجل الزوار من صلاحيات حارس المدرسة.');
       const d = okDate_(a.date || today_()), k = 'vis/' + d, who = adm ? 'مدير المدرسة' : sname_(t.sid);
-      if (a.add) return lock_(function () { const V = get_(k) || { items: [] }, n = String(a.n || '').trim().slice(0, 80), ph = String(a.ph || '').replace(/\D/g, '');
-        if (n.split(/\s+/).length < 2) throw new Error('اكتب اسم الزائر الثلاثي.'); if (!/^05\d{8}$/.test(ph)) throw new Error('رقم الجوال 10 أرقام يبدأ بـ 05.');
-        const sig = String(a.sig || ''); if (sig && (!/^data:image\/png;base64,/.test(sig) || sig.length > 60000)) throw new Error('توقيع غير صالح.');
-        V.items.push({ id: 'v' + Date.now().toString(36), n: n, ph: ph, r: String(a.r || 'أخرى').slice(0, 40), rd: String(a.rd || '').slice(0, 200), h: String(a.h || '').slice(0, 80), t: nowHM_(), out: '', sig: sig, by: who }); put_(k, V); return { ok: true }; });
-      if (a.out) return lock_(function () { const V = get_(k) || { items: [] }; V.items.forEach(function (x) { if (x.id === a.out && !x.out) { x.out = nowHM_(); x.outBy = who; } }); put_(k, V); return { ok: true }; });
-      if (a.del) { if (!isDep_(t, adm)) throw new Error('الحذف للمدير والوكلاء فقط.'); return lock_(function () { const V = get_(k) || { items: [] }; V.items = V.items.filter(function (x) { return x.id !== a.del; }); put_(k, V); return { ok: true }; }); }
-      return { items: (get_(k) || { items: [] }).items, can: true, del: isDep_(t, adm) };
+      const HR = { principal: 'مدير المدرسة', deputy_students: 'وكيل شؤون الطلاب', deputy_school: 'وكيل الشؤون المدرسية', counselor: 'الموجه الطلابي' };
+      const hosts = function () { const o = [], S = coll_('staff'); Object.keys(S).forEach(function (id) { const v = S[id] || {}, r = (v.roles || []).filter(function (q) { return HR[q]; })[0]; if (r) o.push({ id: id, n: v.name, r: HR[r], o: Object.keys(HR).indexOf(r) }); }); return o.sort(function (p, q) { return p.o - q.o; }); };
+      if (a.add || a.out || a.del) { if (!canW) throw new Error('تسجيل الزوار من صلاحيات حارس المدرسة.'); if (d !== today_()) throw new Error('يُسجَّل الزائر في يومه فقط.'); }
+      if (a.add) return lock_(function () { const V = get_(k) || { items: [] }, n = String(a.n || '').trim().replace(/\s+/g, ' ').slice(0, 80), ph = String(a.ph || '').replace(/\D/g, '');
+        if (n.split(' ').length < 3) throw new Error('اكتب اسم الزائر الثلاثي.'); if (!/^05\d{8}$/.test(ph)) throw new Error('رقم الجوال 10 أرقام يبدأ بـ 05.');
+        if (!a.ver) throw new Error('تأكّد من بيانات الزائر (مطابقة الاسم لإثبات الهوية) قبل التسجيل.');
+        const h = hosts().filter(function (x) { return x.id === String(a.hs || ''); })[0]; if (!h) throw new Error('اختر من يزوره: المدير أو الوكيل أو الموجه الطلابي.');
+        const tm = nowHM_(), it = { id: 'v' + Date.now().toString(36), n: n, ph: ph, r: String(a.r || 'أخرى').slice(0, 40), rd: String(a.rd || '').slice(0, 200), hs: h.id, h: h.n, hr: h.r, t: tm, out: '', ver: who, by: who };
+        V.items.push(it); put_(k, V);
+        const e = ev_(d); log_(e, 'visit', 'زائر لكم: ' + n + ' — ' + it.r + (it.rd ? ' (' + it.rd + ')' : '') + ' — وصل الساعة ' + tm, ['sid:' + h.id], {}); put_('ev/' + d, e);
+        return { ok: true }; });
+      if (a.out) return lock_(function () { const V = get_(k) || { items: [] }; let nm = '', hs = ''; V.items.forEach(function (x) { if (x.id === a.out && !x.out) { x.out = nowHM_(); x.outBy = who; nm = x.n; hs = x.hs; } }); put_(k, V); return { ok: true }; });
+      if (a.del) { if (!adm && !isRole_(t, 'principal')) throw new Error('الحذف لمدير المدرسة فقط.'); return lock_(function () { const V = get_(k) || { items: [] }; V.items = V.items.filter(function (x) { return x.id !== a.del; }); put_(k, V); return { ok: true }; }); }
+      return { items: (get_(k) || { items: [] }).items, can: canW, del: !!adm || isRole_(t, 'principal'), hosts: canW ? hosts() : [] };
     }
     case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
       if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
