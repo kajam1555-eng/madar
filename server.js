@@ -485,7 +485,7 @@ function shortN_(n) { const p = String(n || '').split(' ').filter(function (w) {
 function audOf_(t, adm) {
   if (adm) return null; /* الكل */
   if (!t) return [];
-  if (t.role === 's') return ['stu:' + t.st, 's:' + t.st];
+  if (t.role === 's') return ['stu:' + t.st, 's:' + t.st, 'students'];
   if (t.role === 'p') { const o = ['stu:' + t.st, 'p:' + t.st, 'parents']; try { famOf_(t.st).forEach(function (m) { if (m.i !== t.st) o.push('p:' + m.i); }); } catch (e) {} return o; }
   const a = ['all', 'sid:' + t.sid].concat(capsOf_(t, false)); if (isRole_(t, 'counselor')) a.push('counselor');
   clsOfTeacher_(t.sid).forEach(function (c) { a.push('cls:' + c); });
@@ -509,6 +509,12 @@ function hoursNow_(c) { if (!c.on) return true; const n = vNow_(), d = n.slice(0
 function nextOpen_(c) { const n = vNow_(); let d = n.slice(0, 10); const hm = n.slice(11); if (schoolDay_(c, d) && hm < c.open) return d + 'T' + c.open;
   for (let i = 1; i <= 30; i++) { const x = Utilities.formatDate(new Date(new Date(d + 'T12:00:00Z').getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd'); if (schoolDay_(c, x)) return x + 'T' + c.open; } return d + 'T' + c.open; }
 function hoursInfo_(c) { return { on: c.on, open: c.open, close: c.close, days: c.days, off: c.off, now: hoursNow_(c), next: c.on && !hoursNow_(c) ? nextOpen_(c) : '' }; }
+/* ---------- نمط الدوام: حضوري (الأصل) / عن بعد / تعليق ---------- */
+const MODE_N = { in: 'حضوري', remote: 'عن بعد', off: 'تعليق الدراسة' };
+function modes_() { return (get_('mode/cfg') || {}).list || []; }
+function modeOf_(d, who, g) { let m = 'in'; modes_().forEach(function (x) { if (d >= x.from && d <= x.to && (x.who === 'all' || x.who === who) && (who === 't' || !x.g || !x.g.length || x.g.indexOf(Number(g)) >= 0)) m = x.m; }); return m; }
+function modeToday_(d) { return { t: modeOf_(d, 't'), s: { 1: modeOf_(d, 's', 1), 2: modeOf_(d, 's', 2), 3: modeOf_(d, 's', 3) } }; }
+function gOfCls_(c) { return Math.floor(Number(c) / 100) || 1; }
 /* ---------- الإبلاغ المسبق بالغياب ---------- */
 const PRE_R = ['مرض', 'موعد طبي', 'ظرف عائلي', 'سفر', 'أخرى'];
 function preDates_() { const c = hcfg_(), o = [], d0 = today_(); for (let i = 0; i < 21 && o.length < 7; i++) { const x = Utilities.formatDate(new Date(new Date(d0 + 'T12:00:00Z').getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd'); if (schoolDay_(c, x)) o.push(x); } return o; }
@@ -598,8 +604,25 @@ function dApi_(action, a, t, adm) {
   const caps = capsOf_(t, adm), staff = adm || (t && t.role === 't');
   const mustStaff = function () { if (!staff) throw new Error('انتهت الجلسة، ادخل مرة أخرى.'); };
   const HC = hcfg_(), inH = hoursNow_(HC), ovr = adm || isDep_(t, adm); HOLD_ = HC.on && !inH && !ovr;
+  const MT = modeToday_(today_());
+  if (['dLate', 'dPerm', 'dLeft', 'dVisit'].indexOf(action) >= 0 && (a.add || a.stu) && MT.s[1] !== 'in' && MT.s[2] !== 'in' && MT.s[3] !== 'in') throw new Error('الدراسة اليوم ' + MODE_N[MT.s[1]] + ' — هذه الأداة متوقفة.');
+  if (action === 'dAtt' && a.cls && modeOf_(okDate_(a.date || today_()), 's', gOfCls_(a.cls)) === 'off') throw new Error('الدراسة معلّقة لهذا الصف — لا يُسجَّل حضور.');
+  if (['dTAbs', 'dSub', 'dDutyMark'].indexOf(action) >= 0 && MT.t === 'off') throw new Error('الدوام معلّق للمنسوبين اليوم.');
   if (HC.on && !inH && !ovr && LOCK_ACT.indexOf(action) >= 0) throw new Error('⏰ خارج وقت الدوام — الاطلاع متاح، ويُفتح التسجيل والإرسال تلقائيًا ' + nextOpen_(HC).replace('T', ' الساعة '));
   switch (action) {
+    case 'dMode': {
+      if (a.add || a.del) { if (!ovr) throw new Error('تغيير نمط الدوام للمدير والوكلاء.'); return lock_(function () { const C = get_('mode/cfg') || { list: [] };
+          if (a.del) C.list = C.list.filter(function (x) { return x.id !== a.del; });
+          else { const x = a.add, okD = function (v) { return /^\d{4}-\d\d-\d\d$/.test(v || ''); }; if (!okD(x.from) || !okD(x.to) || x.from > x.to) throw new Error('حدّد فترة صحيحة.'); if (!MODE_N[x.m] || x.m === 'in' && false) throw new Error('نمط غير صالح.');
+            const who = ['all', 's', 't'].indexOf(x.who) >= 0 ? x.who : 'all', g = (x.g || []).map(Number).filter(function (n) { return n >= 1 && n <= 3; });
+            const it = { id: 'm' + Date.now().toString(36), from: x.from, to: x.to, m: x.m, who: who, g: who === 't' ? [] : g, note: String(x.note || '').slice(0, 200), link: /^https?:\/\//.test(x.link || '') ? String(x.link).slice(0, 300) : '', by: adm ? 'مدير المدرسة' : sname_(t.sid), at: today_() };
+            C.list.push(it);
+            const per = it.from === it.to ? it.from : 'من ' + it.from + ' إلى ' + it.to, gs = it.g.length && it.g.length < 3 ? ' (' + it.g.map(function (n) { return ['', 'أول', 'ثاني', 'ثالث'][n] + ' ثانوي'; }).join('، ') + ')' : '';
+            const msg = (it.m === 'remote' ? '🖥️ الدراسة عن بعد' : it.m === 'off' ? '⛔ تعليق الدراسة' : '🏫 العودة للدوام الحضوري') + ' — ' + per + gs + (it.note ? ' — ' + it.note : '');
+            const aud = who === 't' ? ['all'] : who === 's' ? ['parents', 'students'] : ['all', 'parents', 'students'], e = ev_(today_()); const h = HOLD_; HOLD_ = false; log_(e, 'mode', msg, aud, {}); HOLD_ = h; put_('ev/' + today_(), e); }
+          put_('mode/cfg', C); return { ok: true, list: C.list, today: modeToday_(today_()) }; }); }
+      return { list: modes_(), today: modeToday_(today_()), can: !!ovr };
+    }
     case 'dHours': { if (!adm) throw new Error('للمدير فقط.'); if (a.set) { const x = a.set, okT = function (v, dv) { return /^\d\d:\d\d$/.test(v || '') ? v : dv; };
         put_('hours/cfg', { on: !!x.on, open: okT(x.open, '06:00'), close: okT(x.close, '13:30'), days: (x.days || []).map(Number).filter(function (n) { return n >= 0 && n <= 6; }), off: (x.off || []).map(String).filter(function (v) { return /^\d{4}-\d\d-\d\d$/.test(v); }).slice(0, 60) }); }
       return hoursInfo_(hcfg_()); }
@@ -618,7 +641,7 @@ function dApi_(action, a, t, adm) {
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
       const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
-      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub); out.hours = hoursInfo_(hcfg_()); out.pre = get_('pre/' + d) || {};
+      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {};
       return out;
     }
     case 'dDay': { mustStaff(); const d = okDate_(a.date); const e = Object.assign({}, ev_(d)); e.log = feed_(d, audOf_(t, adm)); return { date: d, att: att_(d), ev: e, now: nowHM_(), today: today_() }; }
@@ -643,14 +666,14 @@ function dApi_(action, a, t, adm) {
       return lock_(function () {
         const A = att_(d), e = ev_(d); A.c[cls] = A.c[cls] || {};
         const prev = (A.c[cls][p] || {}).x || {};
-        A.c[cls][p] = { by: adm ? 'admin' : t.sid, at: Date.now(), x: x };
+        A.c[cls][p] = { by: adm ? 'admin' : t.sid, at: Date.now(), x: x, rm: modeOf_(d, 's', gOfCls_(cls)) === 'remote' ? 1 : 0 };
         put_('att/' + d, A);
         const nm = {}; (C.list || []).forEach(function (s) { nm[s.i] = s.n; }); (C.ext || []).forEach(function (i) { const f = findStu_(i); if (f) nm[i] = f.s.n; });
         const PRE = get_('pre/' + d) || {};
         Object.keys(x).forEach(function (k) {
           if (prev[k] === x[k]) return;
           if (x[k] === 'A' && PRE[k] && PRE[k].st !== 'no') return;
-          const lbl = { A: 'غائب', L: 'متأخر عن الحصة', E: 'مستأذن' }[x[k]];
+          const rem = modeOf_(d, 's', gOfCls_(cls)) === 'remote', lbl = rem ? { A: 'لم يحضر الحصة الافتراضية (عن بعد)', L: 'تأخر عن الحصة الافتراضية (عن بعد)', E: 'مستأذن (عن بعد)' }[x[k]] : { A: 'غائب', L: 'متأخر عن الحصة', E: 'مستأذن' }[x[k]];
           log_(e, 'att' + x[k], lbl + ': ' + nm[k] + ' — ' + C.name + ' — الحصة ' + p, ['p:' + k], { stu: k });
         });
         put_('ev/' + d, e);
@@ -1223,7 +1246,7 @@ function stuMe_(t) {
   const dism = sched.map(function (d) { let last = 0; d.forEach(function (x, i) { if (x) last = i + 1; }); return last ? c.times[last - 1][1] : ''; });
   const ex = (get_('pex/' + t.st) || { list: [] }).list, ce = (get_('cert/' + t.st) || { list: [] }).list.filter(function (x) { return !x.st || x.st === 'ok'; }), hl = get_('hlth/' + t.st) || {}, fam = (get_('fam/main') || { list: [] }).list;
   const BH = get_('beh/' + t.st) || {}, cf0 = dcfg_(); const beh = { term: cf0.termFrom || '', list: (BH.list || []).filter(function (x) { return x.notify; }).map(function (x) { return { id: x.id, d: x.d, deg: x.deg, cat: x.cat, art: x.art, type: x.type, rep: x.rep, proc: x.proc, ded: x.ded, st: x.st, inv: x.inv || null, ack: x.ack || 0 }; }), dedAll: (BH.list || []).filter(function (x) { return x.st !== 'reported'; }).map(function (x) { return { d: x.d, ded: x.ded || 0 }; }), comp: BH.comp || [], pled: BH.pled || {} };
-  return { hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
+  return { mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
 }
 
 /* ======================= حساب الأسرة ======================= */
