@@ -502,8 +502,10 @@ function dApi_(action, a, t, adm) {
     case 'dBoot': { /* كل ما يحتاجه المنسوب أو المدير */
       mustStaff();
       const d = a.date ? okDate_(a.date) : today_(), cs = classes_(), pub = {};
-      Object.keys(cs).forEach(function (k) { pub[k] = cs[k]; });
-      const out = { today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
+      const fullPh = adm || caps.indexOf('nabs') >= 0 || caps.indexOf('nlate') >= 0;
+      const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
+      Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
+      const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
       out.ev.log = feed_(d, audOf_(t, adm));
       return out;
     }
