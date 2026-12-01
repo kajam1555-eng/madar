@@ -184,6 +184,7 @@ function api(action, a) {
     if (action === 'stuMe') { if (t && t.role === 'w') return workerMe_(t); return stuMe_(t && (t.role === 's' || t.role === 'p') ? t : null); }
     if (action === 'wDone') return workerDone_(t, a);
     if (action === 'stuClean') return stuClean_(t, a);
+    if (action === 'stuVoice') return stuVoice_(t, a);
     switch (action) {
       case 'logout':
         logout_(a.tt); logout_(a.ta); return { ok: true };
@@ -496,8 +497,32 @@ function feed_(d, aud) {
 /* ---------- ملخص الطالب ---------- */
 function waGet_() { const c = get_('wa/cfg') || {}; let tok = ''; try { if (typeof PropertiesService !== 'undefined') tok = PropertiesService.getScriptProperties().getProperty('WA_TOKEN') || ''; else tok = (get_('secrets/wa') || {}).t || ''; } catch (e) {} return { pid: c.pid, tpl: c.tpl, lang: c.lang, token: tok }; }
 function waPut_(c, tok) { put_('wa/cfg', c); if (tok === null) return; try { if (typeof PropertiesService !== 'undefined') { const P = PropertiesService.getScriptProperties(); if (tok) P.setProperty('WA_TOKEN', tok); else P.deleteProperty('WA_TOKEN'); } else put_('secrets/wa', { t: tok }); } catch (e) {} }
+/* ---------- صوتك يصل: تقييم سري ---------- */
+const VQ_DEF = { st: ['يشرح الدرس بوضوح ويتأكد من فهمنا', 'يحترمنا ويعاملنا بعدل', 'يستخدم أساليب وأنشطة متنوعة تشوّقنا للتعلم', 'يقدّم لنا ملاحظات تساعدنا على التحسن', 'يلتزم بوقت الحصة وتنظيمها'],
+  sa: ['يتعامل معنا باحترام وعدل', 'يستمع لملاحظاتنا ومشكلاتنا', 'يسهم في جعل المدرسة بيئة آمنة ومحفزة'],
+  ta: ['يتعامل مع المنسوبين باحترام وعدل', 'يتواصل بوضوح ويستجيب للاحتياجات في وقتها', 'يدعم المعلمين ويقدّر جهودهم', 'يتخذ قرارات عادلة ومناسبة', 'يسهم في تطوير بيئة العمل'] };
+const V_MIN = 3, V_ADMR = ['principal', 'deputy_students', 'deputy_school', 'deputy', 'counselor', 'activity', 'admin'];
+function vcfg_() { const c = get_('voice/cfg') || {}; c.q = c.q || VQ_DEF; c.tracks = c.tracks || { st: true, sa: true, ta: true }; c.hist = c.hist || []; return c; }
+function vNow_() { const d = new Date(); return Utilities.formatDate(d, TZ, 'yyyy-MM-dd') + 'T' + Utilities.formatDate(d, TZ, 'HH:mm'); }
+function vOpen_(c) { const n = vNow_(); return !!(c.rid && c.on && c.from && c.to && n >= c.from && n <= c.to); }
+function vSalt_() { let x = get_('secrets/vsalt'); if (!x) { x = { s: rnd_(24, 'abcdefghijklmnopqrstuvwxyz0123456789') }; put_('secrets/vsalt', x); } return x.s; }
+function vKey_(rid, who) { return 'vv/' + rid + '_' + hash_(rid + '|' + who + '|' + vSalt_()).slice(0, 20); }
+function vAdmins_() { const S = coll_('staff'), o = []; Object.keys(S).forEach(function (id) { const v = S[id] || {}, r = (v.roles || []).filter(function (q) { return V_ADMR.indexOf(q) >= 0 || /^deputy/.test(q); }); if (r.length) o.push({ sid: id, n: v.name, job: v.job || '', role: r[0] }); }); return o; }
+function vTeachersOf_(clsList) { const T = tt_().t || {}, S = coll_('staff'), o = {}; Object.keys(T).forEach(function (k) { const x = T[k]; if (!x.sid || !S[x.sid]) return; let hit = false;
+    (x.w || []).forEach(function (day) { (day || []).forEach(function (c) { if (clsList.indexOf(String(c || '')) >= 0) hit = true; }); }); if (hit) o[x.sid] = { sid: x.sid, n: S[x.sid].name, subj: x.subj || subjOf_(S[x.sid].job) || '' }; }); return Object.keys(o).map(function (k) { return o[k]; }); }
+function vSave_(c, who, g, a, allowed) { const sid = String(a.sid || ''), tr = allowed[sid]; if (!tr) throw new Error('لا يمكنك تقييم هذا الشخص.'); const Q = c.q[tr] || [];
+  const r = (a.r || []).slice(0, Q.length).map(function (v) { return Math.max(0, Math.min(5, Math.round(Number(v) || 0))); }); if (r.length !== Q.length || r.some(function (v) { return !v; })) throw new Error('أجب عن جميع العبارات.');
+  const k = vKey_(c.rid, who); return lock_(function () { const V = get_(k) || { g: g, a: {} }; V.a[sid] = { tr: tr, r: r, c: c.cm ? String(a.c || '').slice(0, 300) : '' }; V.at = today_(); put_(k, V); return { ok: true, done: Object.keys(V.a) }; }); }
+function vDone_(c, who) { const V = c.rid ? get_(vKey_(c.rid, who)) : null; return V ? Object.keys(V.a) : []; }
+function vResults_(rid, sids, c) { const pre = rid + '_', all = coll_('vv'), out = {};
+  sids.forEach(function (sid) { out[sid] = { s: { n: 0, q: [], c: [] }, t: { n: 0, q: [], c: [] } }; });
+  Object.keys(all).forEach(function (k) { if (k.indexOf(pre) !== 0) return; const V = all[k] || {}, g = V.g === 't' ? 't' : 's';
+    sids.forEach(function (sid) { const x = (V.a || {})[sid]; if (!x) return; const R = out[sid][g]; R.n++; R.tr = x.tr; x.r.forEach(function (v, i) { R.q[i] = R.q[i] || [0, 0]; R.q[i][0] += v; R.q[i][1]++; }); if (x.c) R.c.push(x.c); }); });
+  sids.forEach(function (sid) { ['s', 't'].forEach(function (g) { const R = out[sid][g]; if (R.n < V_MIN) { out[sid][g] = { n: R.n, hidden: true }; return; }
+    R.qs = (c.q[R.tr] || []).map(function (q, i) { return { q: q, av: R.q[i] ? Math.round(R.q[i][0] / R.q[i][1] * 100) / 100 : 0 }; }); delete R.q; R.c.sort(function () { return Math.random() - .5; }); }); });
+  return out; }
 /* ---------- النظافة: العمال والمقيّم المتغير ---------- */
-const CL_AR = { wc: 'دورات المياه', cls: 'الفصول الدراسية', cor: 'الممرات', off: 'المكاتب', inn: 'الساحة الداخلية', out: 'الساحة الخارجية', gym: 'الصالة الرياضية', fld: 'الملعب' }, CL_LV = ['', 'ضعيف', 'مقبول', 'جيد', 'جيد جدًا', 'ممتاز'];
+const CL_AR = { wc: 'دورات المياه', cls: 'الفصول الدراسية', cor: 'الممرات', off: 'المكاتب', inn: 'الساحة الداخلية', out: 'الساحة الخارجية', gym: 'الصالة الرياضية', fld: 'الملعب', chem: 'معمل الكيمياء', phy: 'معمل الفيزياء', bio: 'معمل الأحياء', lrc: 'مصادر التعلم', pc: 'معمل الحاسب' }, CL_LV = ['', 'ضعيف', 'مقبول', 'جيد', 'جيد جدًا', 'ممتاز'];
 function cwOf_(id) { return ((get_('cleanw/main') || {}).list || []).filter(function (w) { return w.id === id; })[0] || null; }
 function schoolDayIdx_(d) { const x = new Date(d + 'T12:00:00Z'); let n = 0; const base = Date.UTC(2025, 0, 5); for (let ms = base; ms <= x.getTime(); ms += 864e5) { const wd = new Date(ms).getUTCDay(); if (wd <= 4) n++; } return n; }
 function cleanEvalToday_() { const P = (get_('cleanp/main') || {}).list || [], d = today_(), wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (!P.length || wd > 4) return null; return P[schoolDayIdx_(d) % P.length]; }
@@ -530,6 +555,12 @@ function stuClean_(t, a) { if (!t || (t.role !== 's' && t.role !== 'p')) throw n
   if (a.save) return cleanSave_(a, nm, '', t.role);
   const W = (get_('cleanw/main') || {}).list || []; return { floors: W.map(function (w) { return w.fl; }).filter(function (x, i, A) { return x && A.indexOf(x) === i; }), done: ((get_('clean/' + today_()) || {}).rounds || []).some(function (r) { return r.src === t.role && r.by === nm; }) };
 }
+function stuVoice_(t, a) { if (!t || t.role !== 's') throw new Error('التقييم للطلاب من حساب الطالب.'); const c = vcfg_(); if (!vOpen_(c)) return { open: false };
+  const f = findStu_(t.st); if (!f) throw new Error('الطالب غير موجود.'); const allowed = {}, list = [];
+  if (c.tracks.st) vTeachersOf_([String(f.c.id)].concat(extOf_(f.s.i))).forEach(function (x) { allowed[x.sid] = 'st'; list.push({ sid: x.sid, n: x.n, sub: x.subj, k: 'st' }); });
+  if (c.tracks.sa) vAdmins_().forEach(function (x) { if (allowed[x.sid]) return; allowed[x.sid] = 'sa'; list.push({ sid: x.sid, n: x.n, sub: x.job, k: 'sa' }); });
+  const who = 'st:' + t.st; if (a.save) return vSave_(c, who, 's', a, allowed);
+  return { open: true, name: c.name || 'صوتك يصل', to: c.to, q: { st: c.q.st, sa: c.q.sa }, cm: !!c.cm, list: list, done: vDone_(c, who) }; }
 function visHostIds_(t, adm) { const o = []; if (t && t.sid) o.push(t.sid); if (adm) { const S = coll_('staff'); Object.keys(S).forEach(function (id) { if (((S[id] || {}).roles || []).indexOf('principal') >= 0) o.push(id); }); } return o; }
 function myVis_(t, adm) { const H = visHostIds_(t, adm); if (!H.length) return []; return ((get_('vis/' + today_()) || {}).items || []).filter(function (x) { return H.indexOf(x.hs) >= 0 && !x.out; }).map(function (x) { return { id: x.id, n: x.n, r: x.r, rd: x.rd, t: x.t, met: x.met || '' }; }); }
 function extOf_(stu) { const cs = classes_(), o = []; Object.keys(cs).forEach(function (k) { if ((cs[k].ext || []).indexOf(stu) >= 0) o.push(k); }); return o; }
@@ -834,6 +865,27 @@ function dApi_(action, a, t, adm) {
       const cs = classes_(); let stuN = 0; Object.keys(cs).forEach(function (k) { stuN += (cs[k].list || []).length; });
       return { data: S, adm: !!adm, myRoles: roles, stuN: stuN, clsN: Object.keys(cs).length, tN: Object.keys(coll_('staff')).length };
     }
+    case 'dVoice': { /* صوتك يصل */
+      mustStaff(); const c = vcfg_(), open = vOpen_(c);
+      if (a.cfg) { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const C = vcfg_(), x = a.cfg;
+          if (x.newRound || !C.rid) { if (C.rid) C.hist.unshift({ rid: C.rid, name: C.name, from: C.from, to: C.to }); C.rid = 'r' + Date.now().toString(36); }
+          C.name = String(x.name || 'صوتك يصل').slice(0, 60); C.from = String(x.from || '').slice(0, 16); C.to = String(x.to || '').slice(0, 16); if (C.from && C.to && C.from > C.to) throw new Error('وقت البداية بعد النهاية.');
+          C.on = !!x.on; C.cm = !!x.cm; C.tracks = { st: !!(x.tracks || {}).st, sa: !!(x.tracks || {}).sa, ta: !!(x.tracks || {}).ta };
+          if (x.q) ['st', 'sa', 'ta'].forEach(function (k) { const L = (x.q[k] || []).map(function (q) { return String(q || '').trim().slice(0, 140); }).filter(Boolean).slice(0, 12); if (L.length) C.q[k] = L; });
+          put_('voice/cfg', C); return { ok: true }; }); }
+      const me = t && t.sid ? t.sid : '', admins = vAdmins_(), allowed = {};
+      if (me && c.tracks.ta) admins.forEach(function (x) { if (x.sid !== me) allowed[x.sid] = 'ta'; });
+      if (a.save) { if (!open || !c.tracks.ta) throw new Error('التقييم غير متاح الآن.'); if (!me) throw new Error('التقييم من حساب المنسوب.'); return vSave_(c, 'sid:' + me, 't', a, allowed); }
+      const mine = me ? [me] : (adm ? admins.filter(function (x) { return x.role === 'principal'; }).map(function (x) { return x.sid; }) : []);
+      const rid = String(a.rid || c.rid || ''), rounds = (c.rid ? [{ rid: c.rid, name: c.name, from: c.from, to: c.to }] : []).concat(c.hist);
+      const res = rid ? vResults_(rid, mine, c) : {}, S = coll_('staff');
+      const o = { open: open, name: c.name || 'صوتك يصل', from: c.from, to: c.to, rid: rid, rounds: rounds, min: V_MIN, cm: !!c.cm, tracks: c.tracks,
+        res: mine.map(function (sid) { return { sid: sid, n: (S[sid] || {}).name || '', r: res[sid] }; }),
+        rate: open && c.tracks.ta && me ? { q: c.q.ta, list: admins.filter(function (x) { return allowed[x.sid]; }), done: vDone_(c, 'sid:' + me) } : null, adm: !!adm };
+      if (adm) { o.cfg = { name: c.name || '', from: c.from || '', to: c.to || '', on: !!c.on, cm: !!c.cm, tracks: c.tracks, q: c.q, rid: c.rid || '' };
+        if (c.rid) { const all = coll_('vv'); let ns = 0, nt = 0; Object.keys(all).forEach(function (k) { if (k.indexOf(c.rid + '_') === 0) { if ((all[k] || {}).g === 't') nt++; else ns++; } }); const cs = classes_(); let stu = 0; Object.keys(cs).forEach(function (k) { stu += (cs[k].list || []).length; }); o.part = { s: ns, t: nt, stu: stu, staff: Object.keys(S).length }; } }
+      return o;
+    }
     case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
       if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
       const sid = String(a.sid || (t && t.sid) || ''); return { prof: get_('prof/' + sid) || {} };
@@ -1133,7 +1185,7 @@ function stuMe_(t) {
   const dism = sched.map(function (d) { let last = 0; d.forEach(function (x, i) { if (x) last = i + 1; }); return last ? c.times[last - 1][1] : ''; });
   const ex = (get_('pex/' + t.st) || { list: [] }).list, ce = (get_('cert/' + t.st) || { list: [] }).list.filter(function (x) { return !x.st || x.st === 'ok'; }), hl = get_('hlth/' + t.st) || {}, fam = (get_('fam/main') || { list: [] }).list;
   const BH = get_('beh/' + t.st) || {}, cf0 = dcfg_(); const beh = { term: cf0.termFrom || '', list: (BH.list || []).filter(function (x) { return x.notify; }).map(function (x) { return { id: x.id, d: x.d, deg: x.deg, cat: x.cat, art: x.art, type: x.type, rep: x.rep, proc: x.proc, ded: x.ded, st: x.st, inv: x.inv || null, ack: x.ack || 0 }; }), dedAll: (BH.list || []).filter(function (x) { return x.st !== 'reported'; }).map(function (x) { return { d: x.d, ded: x.ded || 0 }; }), comp: BH.comp || [], pled: BH.pled || {} };
-  return { cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
+  return { voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
 }
 
 /* ======================= حساب الأسرة ======================= */
