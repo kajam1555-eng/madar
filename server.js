@@ -490,6 +490,8 @@ function feed_(d, aud) {
 }
 
 /* ---------- ملخص الطالب ---------- */
+function waGet_() { const c = get_('wa/cfg') || {}; let tok = ''; try { if (typeof PropertiesService !== 'undefined') tok = PropertiesService.getScriptProperties().getProperty('WA_TOKEN') || ''; else tok = (get_('secrets/wa') || {}).t || ''; } catch (e) {} return { pid: c.pid, tpl: c.tpl, lang: c.lang, token: tok }; }
+function waPut_(c, tok) { put_('wa/cfg', c); if (tok === null) return; try { if (typeof PropertiesService !== 'undefined') { const P = PropertiesService.getScriptProperties(); if (tok) P.setProperty('WA_TOKEN', tok); else P.deleteProperty('WA_TOKEN'); } else put_('secrets/wa', { t: tok }); } catch (e) {} }
 function extOf_(stu) { const cs = classes_(), o = []; Object.keys(cs).forEach(function (k) { if ((cs[k].ext || []).indexOf(stu) >= 0) o.push(k); }); return o; }
 function stuDay_(stu, cls, d) {
   const a = att_(d), e = ev_(d), per = {};
@@ -509,7 +511,7 @@ function dApi_(action, a, t, adm) {
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
       const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
-      out.ev.log = feed_(d, audOf_(t, adm));
+      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token };
       return out;
     }
     case 'dDay': { mustStaff(); const d = okDate_(a.date); const e = Object.assign({}, ev_(d)); e.log = feed_(d, audOf_(t, adm)); return { date: d, att: att_(d), ev: e, now: nowHM_(), today: today_() }; }
@@ -704,6 +706,34 @@ function dApi_(action, a, t, adm) {
       return lock_(function () { const e = ev_(d); e.sent = e.sent || {}; e.sent[kind] = e.sent[kind] || {}; let n = 0;
         (a.list || []).slice(0, 400).forEach(function (stu) { const f = findStu_(stu); if (!f) return; const txt = kind === 'abs' ? 'نفيدكم بغياب ابنكم ' + f.s.n + ' (' + f.c.name + ') اليوم' + (a.ps && a.ps[stu] ? ' عن الحصص: ' + a.ps[stu] : '') + '. نأمل تقديم العذر خلال ثلاثة أيام عمل.' : kind === 'late' ? 'نفيدكم بتأخر ابنكم ' + f.s.n + ' صباحًا' + (e.late[stu] ? '، ودخوله المدرسة الساعة ' + e.late[stu].t : '') + '.' : 'نفيدكم باستئذان ابنكم ' + f.s.n + (e.perm[stu] ? ' الساعة ' + e.perm[stu].t : '') + '.'; log_(e, 'n' + kind, txt, ['p:' + stu], { stu: stu }); e.sent[kind][stu] = Date.now(); n++; });
         put_('ev/' + d, e); return { ok: true, n: n, ev: evOut_(e) }; });
+    }
+    case 'dMsgT': { /* قوالب رسائل أولياء الأمور المشتركة */
+      if (!adm && caps.indexOf('nabs') < 0 && caps.indexOf('nlate') < 0) throw new Error('لا تملك صلاحية تعديل الرسائل.');
+      return lock_(function () { const M = get_('msgt/main') || {}, k = String(a.kind || ''); if (!/^(abs|late|perm)$/.test(k)) throw new Error('نوع غير صالح.');
+        if (a.reset) delete M[k]; else { const v = String(a.text || '').slice(0, 1500); if (!v.trim()) throw new Error('نص الرسالة فارغ.'); M[k] = v; }
+        put_('msgt/main', M); return { ok: true, msgt: M }; });
+    }
+    case 'dWaCfg': { /* ربط واتساب الأعمال (WhatsApp Cloud API) — المدير فقط، والرمز لا يُعاد أبدًا */
+      if (!adm) throw new Error('للمدير فقط.');
+      if (a.set) { const c = { pid: String(a.pid || '').replace(/\D/g, ''), tpl: String(a.tpl || '').trim().replace(/[^a-z0-9_]/g, ''), lang: String(a.lang || 'ar').trim().replace(/[^A-Za-z_]/g, '') || 'ar' };
+        const tok = String(a.token || '').trim(); waPut_(c, a.clear ? '' : (tok || null)); }
+      const w = waGet_(); return { on: !!w.token, pid: w.pid || '', tpl: w.tpl || '', lang: w.lang || 'ar' };
+    }
+    case 'dWaSend': { /* إرسال واتساب جماعي آلي عبر WhatsApp Cloud API */
+      const kind = a.kind === 'abs' ? 'abs' : a.kind === 'perm' ? 'perm' : 'late'; need_(caps, kind === 'abs' ? 'nabs' : 'nlate');
+      const w = waGet_(); if (!w.token || !w.pid || !w.tpl) throw new Error('واتساب الأعمال غير مربوط بعد — يربطه المدير من «الإعدادات».');
+      if (typeof UrlFetchApp === 'undefined') throw new Error('الإرسال الآلي يعمل على الخادم فقط.');
+      const sch = String(cfg_().school || 'المدرسة'), res = { ok: [], fail: [] };
+      (a.items || []).slice(0, 60).forEach(function (it) { const f = findStu_(String(it.stu || '')); if (!f) return;
+        let ph = String(f.s.ph || '').replace(/\D/g, ''); if (/^05\d{8}$/.test(ph)) ph = '966' + ph.slice(1); else if (/^5\d{8}$/.test(ph)) ph = '966' + ph;
+        if (ph.length < 11) { res.fail.push({ stu: f.s.i, e: 'لا يوجد رقم جوال' }); return; }
+        const txt = String(it.text || '').replace(/\s*\n+\s*/g, ' — ').replace(/\s{4,}/g, '   ').slice(0, 900);
+        try { const r = UrlFetchApp.fetch('https://graph.facebook.com/v21.0/' + w.pid + '/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + w.token },
+            payload: JSON.stringify({ messaging_product: 'whatsapp', to: ph, type: 'template', template: { name: w.tpl, language: { code: w.lang || 'ar' }, components: [{ type: 'body', parameters: [{ type: 'text', text: sch }, { type: 'text', text: f.s.n }, { type: 'text', text: txt }] }] } }) });
+          const c = r.getResponseCode(); if (c >= 200 && c < 300) res.ok.push(f.s.i); else { let m = ''; try { m = JSON.parse(r.getContentText()).error.message; } catch (x) {} res.fail.push({ stu: f.s.i, e: m || ('خطأ ' + c) }); } }
+        catch (x) { res.fail.push({ stu: f.s.i, e: String(x.message || x) }); } });
+      const d = okDate_(a.date || today_()); if (res.ok.length) lock_(function () { const e = ev_(d); e.wa = e.wa || {}; e.wa[kind] = e.wa[kind] || {}; res.ok.forEach(function (i) { e.wa[kind][i] = nowHM_(); }); put_('ev/' + d, e); });
+      return res;
     }
     case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
       if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
