@@ -490,9 +490,10 @@ function feed_(d, aud) {
 }
 
 /* ---------- ملخص الطالب ---------- */
+function extOf_(stu) { const cs = classes_(), o = []; Object.keys(cs).forEach(function (k) { if ((cs[k].ext || []).indexOf(stu) >= 0) o.push(k); }); return o; }
 function stuDay_(stu, cls, d) {
-  const a = att_(d), e = ev_(d), c = (a.c || {})[cls] || {}, per = {};
-  Object.keys(c).forEach(function (p) { per[p] = (c[p].x || {})[stu] || 'P'; });
+  const a = att_(d), e = ev_(d), per = {};
+  [cls].concat(extOf_(stu)).forEach(function (cl, j) { const c = (a.c || {})[cl] || {}; Object.keys(c).forEach(function (p) { const v = (c[p].x || {})[stu]; if (!j) per[p] = v || 'P'; else if (v || !per[p]) per[p] = v || 'P'; }); });
   const calls = e.call.filter(function (x) { return x.stu === stu; });
   return { per: per, late: e.late[stu] || null, perm: e.perm[stu] || null, calls: calls };
 }
@@ -528,14 +529,14 @@ function dApi_(action, a, t, adm) {
       if (!ok && t && T && T.sid && ev.tabs[T.sid] && (ev.tabs[T.sid].subs || {})[p] === t.sid) ok = true;
       if (!ok) throw new Error('هذه الحصة ليست في جدولك أو انتظارك.');
       const C = classes_()[cls]; if (!C) throw new Error('الفصل غير موجود.');
-      const valid = {}; (C.list || []).forEach(function (s) { valid[s.i] = 1; });
+      const valid = {}; (C.list || []).forEach(function (s) { valid[s.i] = 1; }); (C.ext || []).forEach(function (i) { valid[i] = 1; });
       const x = {}; Object.keys(a.x || {}).forEach(function (k) { const v = a.x[k]; if (valid[k] && /^[LAE]$/.test(v)) x[k] = v; });
       return lock_(function () {
         const A = att_(d), e = ev_(d); A.c[cls] = A.c[cls] || {};
         const prev = (A.c[cls][p] || {}).x || {};
         A.c[cls][p] = { by: adm ? 'admin' : t.sid, at: Date.now(), x: x };
         put_('att/' + d, A);
-        const nm = {}; (C.list || []).forEach(function (s) { nm[s.i] = s.n; });
+        const nm = {}; (C.list || []).forEach(function (s) { nm[s.i] = s.n; }); (C.ext || []).forEach(function (i) { const f = findStu_(i); if (f) nm[i] = f.s.n; });
         Object.keys(x).forEach(function (k) {
           if (prev[k] === x[k]) return;
           const lbl = { A: 'غائب', L: 'متأخر عن الحصة', E: 'مستأذن' }[x[k]];
@@ -871,6 +872,11 @@ function dApi_(action, a, t, adm) {
             cls[id].list.push({ i: sid, n: String(x.name).replace(/\s*-\s*$/, '').trim(), p: String(x.parent || '').replace(/\s*-\s*$/, '').trim(), ph: String(x.phone || '') });
             keys[id][sid] = prev && prev.k ? prev.k : { k: uKey_(used), pk: uKey_(used) };
           });
+          const seen = {}; Object.keys(cls).forEach(function (c) { cls[c].list.forEach(function (s) { (seen[nA_(s.n)] = seen[nA_(s.n)] || []).push(c); }); });
+          Object.keys(seen).forEach(function (nm) { const L = seen[nm]; if (L.length < 2) return; L.sort(function (p, q) { return cls[q].list.length - cls[p].list.length; }); const home = L[0], rec = cls[home].list.filter(function (s) { return nA_(s.n) === nm; })[0];
+            L.slice(1).forEach(function (c) { const dup = cls[c].list.filter(function (s) { return nA_(s.n) === nm; }); cls[c].list = cls[c].list.filter(function (s) { return nA_(s.n) !== nm; }); dup.forEach(function (s) { if (s.i !== rec.i) delete keys[c][s.i]; else { keys[home][rec.i] = keys[home][rec.i] || keys[c][s.i]; delete keys[c][s.i]; } }); cls[c].ext = cls[c].ext || []; if (cls[c].ext.indexOf(rec.i) < 0) cls[c].ext.push(rec.i); }); });
+          const allIds = {}; Object.keys(cls).forEach(function (c) { cls[c].list.forEach(function (s) { allIds[s.i] = 1; }); });
+          Object.keys(old).forEach(function (c) { const ox = (old[c].ext || []).filter(function (i) { return allIds[i]; }); if (!ox.length) return; if (!cls[c]) { cls[c] = { id: c, g: old[c].g, n: old[c].n, name: old[c].name, list: [] }; keys[c] = {}; } cls[c].ext = cls[c].ext || []; ox.forEach(function (i) { if (cls[c].ext.indexOf(i) < 0 && !cls[c].list.some(function (s) { return s.i === i; })) cls[c].ext.push(i); }); });
           Object.keys(cls).forEach(function (c) { cls[c].list.sort(function (p, q) { return p.n.localeCompare(q.n, 'ar'); }); });
           Object.keys(old).forEach(function (c) { if (!cls[c]) { del_('cls/' + c); del_('skey/' + c); } });
           const e = []; Object.keys(cls).forEach(function (c) { e.push(['cls/' + c, cls[c]]); e.push(['skey/' + c, keys[c]]); }); putMany_(e);
@@ -897,7 +903,7 @@ function dApi_(action, a, t, adm) {
       return lock_(function () {
         const cs = classes_(), u = allKeys_();
         let f = a.stu ? findStu_(a.stu) : null;
-        if (a.del && f) { f.c.list = f.c.list.filter(function (s) { return s.i !== a.stu; }); put_('cls/' + f.c.id, f.c); const K = get_('skey/' + f.c.id) || {}; delete K[a.stu]; put_('skey/' + f.c.id, K); return { ok: true }; }
+        if (a.del && f) { Object.keys(cs).forEach(function (k) { const E = cs[k].ext || []; if (E.indexOf(a.stu) >= 0) { cs[k].ext = E.filter(function (i) { return i !== a.stu; }); if (k !== f.c.id) put_('cls/' + k, cs[k]); } }); f.c.list = f.c.list.filter(function (s) { return s.i !== a.stu; }); put_('cls/' + f.c.id, f.c); const K = get_('skey/' + f.c.id) || {}; delete K[a.stu]; put_('skey/' + f.c.id, K); return { ok: true }; }
         const to = String(a.cls || (f ? f.c.id : '')); if (!cs[to]) { const g = Math.floor(Number(to) / 100), n = Number(to) % 100; if (!(g >= 1 && g <= 3 && n >= 1)) throw new Error('الفصل غير صحيح.'); cs[to] = { id: to, g: g, n: n, name: clsName_(g, n), list: [] }; }
         let rec, keys;
         if (f) { rec = f.s; f.c.list = f.c.list.filter(function (s) { return s.i !== a.stu; }); if (f.c.id !== to) { put_('cls/' + f.c.id, f.c); const K = get_('skey/' + f.c.id) || {}; keys = K[a.stu]; delete K[a.stu]; put_('skey/' + f.c.id, K); } else cs[to] = f.c; }
@@ -906,6 +912,14 @@ function dApi_(action, a, t, adm) {
         if (!rec.n) throw new Error('اكتب اسم الطالب.');
         cs[to].list.push(rec); cs[to].list.sort(function (p, q) { return p.n.localeCompare(q.n, 'ar'); }); put_('cls/' + to, cs[to]);
         if (keys) { const K = get_('skey/' + to) || {}; K[rec.i] = keys; put_('skey/' + to, K); }
+        if (Array.isArray(a.ext)) { const want = a.ext.map(String).filter(function (c) { return c !== to; }), nm = nA_(rec.n);
+          want.forEach(function (c) { if (!cs[c]) { const g = Math.floor(Number(c) / 100), n = Number(c) % 100; if (!(g >= 1 && g <= 3 && n >= 1)) return; cs[c] = { id: c, g: g, n: n, name: clsName_(g, n), list: [] }; } });
+          Object.keys(cs).forEach(function (k) { if (k === to) { if (cs[k].ext) { cs[k].ext = cs[k].ext.filter(function (i) { return i !== rec.i; }); put_('cls/' + k, cs[k]); } return; }
+            const E = cs[k].ext || [], on = want.indexOf(k) >= 0, had = E.indexOf(rec.i) >= 0;
+            const dup = on ? (cs[k].list || []).filter(function (s) { return s.i !== rec.i && nA_(s.n) === nm; }) : [];
+            if (dup.length) { cs[k].list = cs[k].list.filter(function (s) { return dup.indexOf(s) < 0; }); const K2 = get_('skey/' + k) || {}; dup.forEach(function (s) { delete K2[s.i]; }); put_('skey/' + k, K2); }
+            if (on === had && !dup.length) return;
+            cs[k].ext = on ? (had ? E : E.concat([rec.i])) : E.filter(function (i) { return i !== rec.i; }); put_('cls/' + k, cs[k]); }); }
         return { ok: true, id: rec.i };
       });
     }
