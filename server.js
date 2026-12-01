@@ -178,6 +178,7 @@ function api(action, a) {
     if (action === 'dBatch') return { r: (a.calls || []).slice(0, 16).map(function (c) { return api(c[0], Object.assign({}, c[1] || {}, { ta: a.ta, tt: a.tt })); }) };
     if (/^d[A-Z]/.test(action)) return dApi_(action, a, t && t.role !== 'admin' ? t : null, adm && adm.role === 'admin' ? adm : null);
     if (action === 'stuLogin') return { token: stuLogin_(a.code) };
+    if (/^stu(Fam|Switch|FamAdd|FamPh)$/.test(action)) return famApi_(action, a, t);
     if (action === 'stuMe') return stuMe_(t && (t.role === 's' || t.role === 'p') ? t : null);
     switch (action) {
       case 'logout':
@@ -477,7 +478,8 @@ function shortN_(n) { const p = String(n || '').split(' ').filter(function (w) {
 function audOf_(t, adm) {
   if (adm) return null; /* الكل */
   if (!t) return [];
-  if (t.role === 's' || t.role === 'p') return ['stu:' + t.st, t.role + ':' + t.st].concat(t.role === 'p' ? ['parents'] : []);
+  if (t.role === 's') return ['stu:' + t.st, 's:' + t.st];
+  if (t.role === 'p') { const o = ['stu:' + t.st, 'p:' + t.st, 'parents']; try { famOf_(t.st).forEach(function (m) { if (m.i !== t.st) o.push('p:' + m.i); }); } catch (e) {} return o; }
   const a = ['all', 'sid:' + t.sid].concat(capsOf_(t, false)); if (isRole_(t, 'counselor')) a.push('counselor');
   clsOfTeacher_(t.sid).forEach(function (c) { a.push('cls:' + c); });
   return a;
@@ -669,6 +671,13 @@ function dApi_(action, a, t, adm) {
       return { exc: exc.slice(0, 400), health: hl, certs: ce.slice(0, 400), fam: (get_('fam/main') || { list: [] }).list };
     }
     case 'dExcSet': { need_(caps, 'exc'); if (a.st !== 'ok' && !String(a.reply || '').trim()) throw new Error('اذكر سبب الرفض.'); return lock_(function () { const k = 'pex/' + a.stu, L = get_(k) || { list: [] }, r = L.list.filter(function (x) { return x.id === a.id; })[0]; if (!r) throw new Error('غير موجود.'); r.st = a.st === 'ok' ? 'ok' : 'no'; r.reply = String(a.reply || '').slice(0, 300); r.by = adm ? 'مدير المدرسة' : sname_(t.sid); put_(k, L); const e = ev_(today_()); log_(e, 'excr', (r.st === 'ok' ? 'قُبل عذر الغياب ليوم ' : 'لم يُقبل عذر الغياب ليوم ') + r.d + (r.reply ? ' — ' + r.reply : ''), ['p:' + a.stu], { stu: a.stu }); put_('ev/' + today_(), e); return { ok: true }; }); }
+    case 'dFamRev': { /* مراجعة طلبات ربط الأسر برقم ثانٍ */
+      if (!adm && caps.indexOf('exc') < 0 && !isDep_(t, adm)) throw new Error('مراجعة ربط الأسر لوكيل شؤون الطلاب.');
+      if (a.list) { const L = famLinks_().links; return { list: L.map(function (l) { const A = findStu_(l.a), B = findStu_(l.b); return Object.assign({}, l, { an: A ? A.s.n : '', ac: A ? A.c.name : '', ap: A ? A.s.p : '', bn: B ? B.s.n : '', bc: B ? B.c.name : '', bp: B ? B.s.p : '' }); }).sort(function (p, q) { return (p.ok || p.no ? 1 : 0) - (q.ok || q.no ? 1 : 0) || q.at - p.at; }) }; }
+      return lock_(function () { const L = famLinks_(), l = L.links.filter(function (x) { return x.id === a.id; })[0]; if (!l) throw new Error('غير موجود.');
+        if (a.del) L.links = L.links.filter(function (x) { return x.id !== a.id; }); else if (a.ok) { l.ok = Date.now(); l.no = 0; } else { l.no = Date.now(); l.ok = 0; }
+        put_('pfam/main', L); MEM.fam = null; return { ok: true }; });
+    }
     case 'dAbsDel': { /* حذف غياب طالب في يوم: للمدير والوكلاء */
       if (!isDep_(t, adm)) throw new Error('حذف الغياب لمدير المدرسة والوكلاء.'); const d = okDate_(a.date || today_());
       return lock_(function () { const k = 'att/' + d, A = get_(k) || { c: {} }; let n = 0; Object.keys(A.c || {}).forEach(function (c) { Object.keys(A.c[c]).forEach(function (p) { const x = A.c[c][p].x || {}; if (x[a.stu] && (!a.p || String(a.p) === p)) { delete x[a.stu]; n++; } }); }); put_(k, A); return { ok: true, n: n, att: A }; });
@@ -757,7 +766,7 @@ function dApi_(action, a, t, adm) {
     case 'dBehP': {
       if (!t || (t.role !== 'p' && t.role !== 's')) throw new Error('هذه العملية لولي الأمر أو الطالب.');
       return lock_(function () { const k = 'beh/' + t.st, L = get_(k) || { list: [] }; L.list = L.list || [];
-        if (a.pledge) { L.pled = L.pled || {}; L.pled[t.role] = Date.now(); if (t.role === 'p') { L.pled.ph = String(a.ph || '').slice(0, 20); L.pled.ph2 = String(a.ph2 || '').slice(0, 20); L.pled.work = String(a.work || '').slice(0, 80); } put_(k, L); return { ok: true }; }
+        if (a.pledge) { L.pled = L.pled || {}; L.pled[t.role] = Date.now(); if (t.role === 'p') { L.pled.ph = String(a.ph || '').slice(0, 20); L.pled.ph2 = String(a.ph2 || '').slice(0, 20); L.pled.work = String(a.work || '').slice(0, 80); } put_(k, L); if (t.role === 'p') [a.ph, a.ph2].forEach(function (v) { if (ph9_(v)) { try { famApi_('stuFamPh', { ph: v }, t); } catch (e) {} } }); return { ok: true }; }
         const r = L.list.filter(function (x) { return x.id === a.id && x.notify; })[0]; if (!r) throw new Error('غير موجود.');
         if (a.ack) r.ack = Date.now();
         if (a.reply && r.inv) { r.inv.reply = a.reply === 'chg' ? 'chg' : 'ok'; r.inv.rd = a.reply === 'chg' ? okDate_(a.rd || today_()) : ''; r.inv.rt = String(a.rt || '').slice(0, 10); r.inv.rat = Date.now(); const f = findStu_(t.st); const e = ev_(today_()); log_(e, 'beh', 'رد ولي أمر ' + (f ? f.s.n : '') + ' على الدعوة: ' + (r.inv.reply === 'ok' ? 'سيحضر في الموعد' : 'يطلب تغيير الموعد إلى ' + r.inv.rd + ' ' + r.inv.rt), ['beh'], { stu: t.st }); put_('ev/' + today_(), e); }
@@ -965,6 +974,49 @@ function stuMe_(t) {
   const ex = (get_('pex/' + t.st) || { list: [] }).list, ce = (get_('cert/' + t.st) || { list: [] }).list.filter(function (x) { return !x.st || x.st === 'ok'; }), hl = get_('hlth/' + t.st) || {}, fam = (get_('fam/main') || { list: [] }).list;
   const BH = get_('beh/' + t.st) || {}, cf0 = dcfg_(); const beh = { term: cf0.termFrom || '', list: (BH.list || []).filter(function (x) { return x.notify; }).map(function (x) { return { id: x.id, d: x.d, deg: x.deg, cat: x.cat, art: x.art, type: x.type, rep: x.rep, proc: x.proc, ded: x.ded, st: x.st, inv: x.inv || null, ack: x.ack || 0 }; }), dedAll: (BH.list || []).filter(function (x) { return x.st !== 'reported'; }).map(function (x) { return { d: x.d, ded: x.ded || 0 }; }), comp: BH.comp || [], pled: BH.pled || {} };
   return { beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
+}
+
+/* ======================= حساب الأسرة ======================= */
+function ph9_(v) { v = String(v || '').replace(/\D/g, ''); return v.length >= 9 ? v.slice(-9) : ''; }
+function famLinks_() { return get_('pfam/main') || { links: [] }; }
+/* أفراد الأسرة: من يشتركون في جوال ولي الأمر المسجل (نور) أو رُبطوا بالرمز أو برقم ثانٍ معتمد */
+function famOf_(stu) {
+  const cs = classes_(); if (MEM.fam && MEM.fam[stu]) return MEM.fam[stu];
+  const par = {}, info = {}, byPh = {};
+  const find = function (x) { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  const uni = function (a, b) { if (par[a] === undefined || par[b] === undefined) return; a = find(a); b = find(b); if (a !== b) par[a] = b; };
+  Object.keys(cs).forEach(function (c) { (cs[c].list || []).forEach(function (x) { par[x.i] = x.i; info[x.i] = { i: x.i, n: x.n, c: cs[c].id || c, cn: cs[c].name }; const k = ph9_(x.ph); if (k) (byPh[k] = byPh[k] || []).push(x.i); }); });
+  Object.keys(byPh).forEach(function (k) { const L = byPh[k]; if (L.length > 1 && L.length <= 6) for (let i = 1; i < L.length; i++) uni(L[0], L[i]); });
+  famLinks_().links.forEach(function (l) { if (l.ok) uni(l.a, l.b); });
+  const groups = {}; Object.keys(par).forEach(function (x) { const r = find(x); (groups[r] = groups[r] || []).push(info[x]); });
+  MEM.fam = {}; Object.keys(groups).forEach(function (r) { groups[r].forEach(function (m) { MEM.fam[m.i] = groups[r]; }); });
+  return MEM.fam[stu] || [];
+}
+function famApi_(action, a, t) {
+  if (!t || t.role !== 'p') throw new Error('هذه الخدمة لولي الأمر.');
+  const me = t.st;
+  if (action === 'stuFam') {
+    const d = today_(), mem = famOf_(me).map(function (m) { const x = stuDay_(m.i, m.c, d); const per = x.per || {}, vals = Object.keys(per).map(function (k) { return per[k]; }); return { i: m.i, n: m.n, cn: m.cn, me: m.i === me, abs: vals.indexOf('A') >= 0, late: !!x.late || vals.indexOf('L') >= 0, perm: !!x.perm }; });
+    const pend = famLinks_().links.filter(function (l) { return !l.ok && !l.no && (l.a === me || famOf_(me).some(function (m) { return m.i === l.a; })); }).length;
+    return { members: mem, pend: pend };
+  }
+  if (action === 'stuSwitch') { const m = famOf_(me).filter(function (x) { return x.i === String(a.stu); })[0]; if (!m) throw new Error('الطالب ليس ضمن أسرتكم.'); return { token: token_({ role: 'p', st: m.i, cls: m.c }) }; }
+  if (action === 'stuFamAdd') {
+    const c = String(a.code || '').toUpperCase().replace(/\s/g, ''); if (!/^[A-Z0-9]{8}$/.test(c)) throw new Error('رمز ولي الأمر 8 خانات من أرقام وحروف.');
+    limit_('fam' + me, 8, 900); const K = coll_('skey'); let hit = null;
+    for (const cls in K) for (const st in K[cls]) { if (K[cls][st].pk === c) hit = st; else if (K[cls][st].k === c) throw new Error('هذا رمز الطالب. أدخل «رمز ولي الأمر» الخاص بابنكم.'); }
+    if (!hit) throw new Error('الرمز غير صحيح.'); if (hit === me || famOf_(me).some(function (m) { return m.i === hit; })) throw new Error('الابن مضاف مسبقًا إلى حساب الأسرة.');
+    return lock_(function () { const L = famLinks_(); L.links.push({ id: Utilities.getUuid().slice(0, 8), a: me, b: hit, src: 'code', ok: Date.now(), at: Date.now() }); put_('pfam/main', L); MEM.fam = null; return { ok: true, n: (findStu_(hit) || { s: { n: '' } }).s.n }; });
+  }
+  if (action === 'stuFamPh') {
+    const k = ph9_(a.ph); if (!k) throw new Error('أدخل رقم جوال صحيحًا.'); limit_('famph' + me, 6, 900);
+    const fam = famOf_(me).map(function (m) { return m.i; }), cs = classes_(), hits = [];
+    Object.keys(cs).forEach(function (c) { (cs[c].list || []).forEach(function (x) { if (ph9_(x.ph) === k && fam.indexOf(x.i) < 0) hits.push(x.i); }); });
+    return lock_(function () { const L = famLinks_(); let n = 0; hits.forEach(function (b) { if (!L.links.some(function (l) { return (l.a === me && l.b === b) || (l.a === b && l.b === me); })) { L.links.push({ id: Utilities.getUuid().slice(0, 8), a: me, b: b, src: 'ph', ph: k.slice(0, 2) + '•••' + k.slice(-4), ok: 0, at: Date.now() }); n++; } }); put_('pfam/main', L);
+      if (n) { const e = ev_(today_()); log_(e, 'fam', 'طلب ربط أسرة برقم ثانٍ من ولي أمر ' + ((findStu_(me) || { s: { n: '' } }).s.n) + ' — بانتظار المراجعة', ['exc'], {}); put_('ev/' + today_(), e); }
+      return { ok: true, n: n }; });
+  }
+  throw new Error('عملية غير معروفة.');
 }
 function esc_(t) { return String(t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 
