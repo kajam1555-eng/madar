@@ -492,6 +492,8 @@ function feed_(d, aud) {
 /* ---------- ملخص الطالب ---------- */
 function waGet_() { const c = get_('wa/cfg') || {}; let tok = ''; try { if (typeof PropertiesService !== 'undefined') tok = PropertiesService.getScriptProperties().getProperty('WA_TOKEN') || ''; else tok = (get_('secrets/wa') || {}).t || ''; } catch (e) {} return { pid: c.pid, tpl: c.tpl, lang: c.lang, token: tok }; }
 function waPut_(c, tok) { put_('wa/cfg', c); if (tok === null) return; try { if (typeof PropertiesService !== 'undefined') { const P = PropertiesService.getScriptProperties(); if (tok) P.setProperty('WA_TOKEN', tok); else P.deleteProperty('WA_TOKEN'); } else put_('secrets/wa', { t: tok }); } catch (e) {} }
+function visHostIds_(t, adm) { const o = []; if (t && t.sid) o.push(t.sid); if (adm) { const S = coll_('staff'); Object.keys(S).forEach(function (id) { if (((S[id] || {}).roles || []).indexOf('principal') >= 0) o.push(id); }); } return o; }
+function myVis_(t, adm) { const H = visHostIds_(t, adm); if (!H.length) return []; return ((get_('vis/' + today_()) || {}).items || []).filter(function (x) { return H.indexOf(x.hs) >= 0 && !x.out; }).map(function (x) { return { id: x.id, n: x.n, r: x.r, rd: x.rd, t: x.t, met: x.met || '' }; }); }
 function extOf_(stu) { const cs = classes_(), o = []; Object.keys(cs).forEach(function (k) { if ((cs[k].ext || []).indexOf(stu) >= 0) o.push(k); }); return o; }
 function stuDay_(stu, cls, d) {
   const a = att_(d), e = ev_(d), per = {};
@@ -518,7 +520,7 @@ function dApi_(action, a, t, adm) {
     case 'dFeed': {
       const aud = audOf_(t, adm); if (!adm && (!aud || !aud.length)) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
       const d = today_(), since = Number(a.since || 0);
-      return { today: d, now: nowHM_(), items: feed_(d, aud).filter(function (x) { return x.t > since; }), ann: annFor_(t, adm), circ: circUnread_(t) };
+      return { today: d, now: nowHM_(), items: feed_(d, aud).filter(function (x) { return x.t > since; }), ann: annFor_(t, adm), circ: circUnread_(t), vis: myVis_(t, adm) };
     }
     case 'dAtt': { /* تحضير حصة */
       mustStaff();
@@ -736,7 +738,9 @@ function dApi_(action, a, t, adm) {
       return res;
     }
     case 'dVisit': { /* زيارات المدرسة — يسجّلها حارس المدرسة */
-      mustStaff(); const canW = adm || caps.indexOf('guard') >= 0 || isRole_(t, 'guard'), canR = canW || isDep_(t, adm) || isRole_(t, 'counselor');
+      mustStaff();
+      if (a.met) { const H = visHostIds_(t, adm); return lock_(function () { const k0 = 'vis/' + today_(), V = get_(k0) || { items: [] }; let ok = false; V.items.forEach(function (x) { if (x.id === a.met && H.indexOf(x.hs) >= 0 && !x.met) { x.met = nowHM_(); ok = true; } }); if (!ok) throw new Error('الزيارة غير موجودة.'); put_(k0, V); return { ok: true, vis: myVis_(t, adm) }; }); }
+      const canW = adm || caps.indexOf('guard') >= 0 || isRole_(t, 'guard'), canR = canW || isDep_(t, adm) || isRole_(t, 'counselor');
       if (!canR) throw new Error('سجل الزوار من صلاحيات حارس المدرسة.');
       const d = okDate_(a.date || today_()), k = 'vis/' + d, who = adm ? 'مدير المدرسة' : sname_(t.sid);
       const HR = { principal: 'مدير المدرسة', deputy_students: 'وكيل شؤون الطلاب', deputy_school: 'وكيل الشؤون المدرسية', counselor: 'الموجه الطلابي' };
