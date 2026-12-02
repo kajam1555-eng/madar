@@ -287,6 +287,11 @@ function api(action, a) {
           return { id: id, mtg: m };
         });
       }
+      case 'mtgOk': { /* اعتماد مدير المدرسة لمحضر الاجتماع */
+        if (!t || t.role !== 't' || !isRole_(t, 'principal')) throw new Error('اعتماد المحضر لمدير المدرسة فقط.');
+        return lock_(function () { const m = get_('meetings/' + a.mid); if (!m) throw new Error('الاجتماع غير موجود.');
+          if (a.undo) { delete m.ok; delete m.okBy; } else { m.ok = Date.now(); m.okBy = t.sid; } put_('meetings/' + a.mid, m); return { id: a.mid, mtg: m }; });
+      }
       case 'mtgDel': {
         if (!t || t.role !== 't') throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
         return lock_(function () {
@@ -641,7 +646,7 @@ function dApi_(action, a, t, adm) {
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
       const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
-      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {};
+      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {};
       return out;
     }
     case 'dDay': { mustStaff(); const d = okDate_(a.date); const e = Object.assign({}, ev_(d)); e.log = feed_(d, audOf_(t, adm)); return { date: d, att: att_(d), ev: e, now: nowHM_(), today: today_() }; }
@@ -915,7 +920,27 @@ function dApi_(action, a, t, adm) {
     case 'dSEval': { /* التقويم المدرسي الذاتي */
       mustStaff(); const S = get_('seval/main') || { r: {}, st: {}, dc: {}, pub: false, team: [] };
       const inTeam = t && t.sid && (S.team || []).indexOf(t.sid) >= 0;
-      if (!adm && !S.pub) throw new Error('هذه الأداة غير متاحة حاليًا.');
+      const PL = S.plan || null, plPub = !!(PL && PL.pub);
+      if (!adm && !S.pub && !plPub) throw new Error('هذه الأداة غير متاحة حاليًا.');
+      const myR = []; if (t && t.sid) { const R0 = (get_('staff/' + t.sid) || {}).roles || []; if (R0.indexOf('principal') >= 0) myR.push('principal'); if (R0.some(function (q) { return /^deputy/.test(q); })) myR.push('deputy'); ['counselor', 'activity', 'health'].forEach(function (k) { if (R0.indexOf(k) >= 0) myR.push(k); }); if (!myR.length) myR.push('teacher'); if (inTeam) myR.push('team'); }
+      const mineP = function (it) { return adm || inTeam || (t && t.sid && ((it.sids || []).indexOf(t.sid) >= 0 || (!(it.sids || []).length && it.roles.some(function (r) { return myR.indexOf(r) >= 0; })))); };
+      if (a.ext) { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const X = get_('seval/main') || { r: {}, st: {}, dc: {}, pub: false, team: [] }, E = a.ext;
+          if (!E || !Array.isArray(E.ind) || !E.meta) throw new Error('ملف غير صالح.');
+          X.ext = { meta: E.meta, ind: E.ind.slice(0, 120), fid: /^f[0-9a-f]{14}$/.test(a.fid || '') ? a.fid : '', at: today_() };
+          X.plan = { pub: false, items: (E.plan || []).slice(0, 120).map(function (it) { return { id: String(it.id).slice(0, 20), c: String(it.c), t: String(it.t).slice(0, 300), p: Number(it.p) || 0, pri: it.pri, roles: (it.roles || []).slice(0, 6), sids: [], target: Number(it.target) || 90, acts: (it.acts || []).map(String).slice(0, 10), evd: String(it.evd || '').slice(0, 300), tools: (it.tools || []).slice(0, 4), due: '', st: 'n', prog: 0, log: [] }; }) };
+          put_('seval/main', X); return { ok: true, data: X }; }); }
+      if (a.pitem || 'ppub' in a) { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const X = get_('seval/main') || {}; if (!X.plan) throw new Error('لا توجد خطة.');
+          if ('ppub' in a) X.plan.pub = !!a.ppub;
+          if (a.pitem) { const it = X.plan.items.filter(function (y) { return y.id === a.pitem.id; })[0]; if (!it) throw new Error('البند غير موجود.'); const u = a.pitem;
+            if (u.roles) it.roles = u.roles.slice(0, 6); if (u.sids) it.sids = u.sids.map(String).slice(0, 12); if ('due' in u) it.due = String(u.due || '').slice(0, 10); if ('target' in u) it.target = Math.max(0, Math.min(100, Number(u.target) || 0));
+            if (u.acts) it.acts = u.acts.map(String).filter(Boolean).slice(0, 10); if (u.st) it.st = u.st; if ('prog' in u) it.prog = Math.max(0, Math.min(100, Number(u.prog) || 0)); if (u.ok) { it.st = 'ok'; it.prog = 100; it.log.push({ at: today_(), by: 'مدير المدرسة', txt: '✅ اعتمد المدير إنجاز البند.' }); } }
+          put_('seval/main', X); return { ok: true, data: X }; }); }
+      if (a.plog) { return lock_(function () { const X = get_('seval/main') || {}, P2 = X.plan; if (!P2 || (!adm && !P2.pub)) throw new Error('الخطة غير متاحة.'); const it = P2.items.filter(function (y) { return y.id === a.plog.id; })[0]; if (!it) throw new Error('البند غير موجود.'); if (!mineP(it)) throw new Error('هذا البند ليس من اختصاصك.');
+          const L = a.plog, txt = String(L.txt || '').trim().slice(0, 800); if (!txt) throw new Error('اكتب الإجراء المنفّذ.');
+          it.log.push({ at: today_(), by: adm ? 'مدير المدرسة' : sname_(t.sid), txt: txt, f: /^f[0-9a-f]{14}$/.test(L.f || '') ? L.f : '', fn: String(L.fn || '').slice(0, 80) });
+          if ('prog' in L) it.prog = Math.max(0, Math.min(100, Number(L.prog) || 0)); if (L.st && ['n', 'w', 'd'].indexOf(L.st) >= 0 && it.st !== 'ok') it.st = L.st;
+          put_('seval/main', X); if (!adm) { const e = ev_(today_()); log_(e, 'seval', '🧾 خطة التحسين: ' + sname_(t.sid) + ' سجّل إجراءً في المؤشر ' + it.c + ' (' + it.prog + '%)', ['admin'], {}); put_('ev/' + today_(), e); }
+          return { ok: true, item: it }; }); }
       if (a.rate || a.doc || a.step || 'pub' in a || a.team) { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const X = get_('seval/main') || { r: {}, st: {}, dc: {}, pub: false, team: [] };
           if (a.rate) { const c = String(a.rate.c || ''); if (!/^[1-4]-\d-\d-\d$/.test(c)) throw new Error('مؤشر غير صالح.'); const o = X.r[c] || {}; if ('s' in a.rate) o.s = Math.max(0, Math.min(4, Number(a.rate.s) || 0)); if ('n' in a.rate) o.n = String(a.rate.n || '').slice(0, 1000); o.at = today_(); X.r[c] = o; }
           if (a.doc) X.dc[String(a.doc.id).slice(0, 10)] = !!a.doc.v;
@@ -924,6 +949,8 @@ function dApi_(action, a, t, adm) {
           put_('seval/main', X); return { ok: true, data: X }; }); }
       const roles = []; if (t && t.sid) { const me = get_('staff/' + t.sid) || {}, R0 = me.roles || []; if (R0.indexOf('principal') >= 0) roles.push('principal'); if (R0.some(function (q) { return /^deputy/.test(q); })) roles.push('deputy'); if (R0.indexOf('counselor') >= 0) roles.push('counselor'); if (R0.indexOf('activity') >= 0) roles.push('activity'); if (R0.indexOf('health') >= 0) roles.push('health'); roles.push('teacher'); if (inTeam) roles.push('team'); }
       const cs = classes_(); let stuN = 0; Object.keys(cs).forEach(function (k) { stuN += (cs[k].list || []).length; });
+      if (!adm && !S.pub) return { planOnly: true, adm: false, plan: { items: (PL.items || []).filter(mineP), pub: true }, myRoles: myR };
+      if (!adm && S.plan) { S.plan = { pub: plPub, items: plPub ? S.plan.items.filter(mineP) : [] }; delete S.ext; }
       return { data: S, adm: !!adm, myRoles: roles, stuN: stuN, clsN: Object.keys(cs).length, tN: Object.keys(coll_('staff')).length };
     }
     case 'dVoice': { /* صوتك يصل */
