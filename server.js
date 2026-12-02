@@ -404,7 +404,7 @@ function api(action, a) {
    الاستدعاء، حضور المعلمين والانتظار، المناوبة، الإحصائيات، التنبيهات
    ===================================================================== */
 const TZ = 'Asia/Riyadh';
-const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean'];
+const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget'];
 const ABS_TYPES = ['مرضي', 'اضطراري', 'إجازة استثنائية', 'ولادة', 'وفاة', 'مهمة رسمية', 'أخرى'];
 const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
 const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
@@ -628,6 +628,46 @@ function dApi_(action, a, t, adm) {
           put_('mode/cfg', C); return { ok: true, list: C.list, today: modeToday_(today_()) }; }); }
       return { list: modes_(), today: modeToday_(today_()), can: !!ovr };
     }
+    case 'dBudget': { /* الميزانية التشغيلية */
+      const canB = adm || caps.indexOf('budget') >= 0 || isRole_(t, 'principal'); if (!canB) throw new Error('الميزانية التشغيلية للمدير ومن يملك صلاحيتها.');
+      const yk = 'budget/' + String(a.y || cfg_().year || '1448').replace(/\D/g, '').slice(0, 4), who = adm ? 'مدير المدرسة' : sname_(t.sid), fid = function (f) { return /^f[0-9a-f]{14}$/.test(f || '') ? f : ''; };
+      if (a.inv || a.del || a.alloc || a.form || a.fdel) return lock_(function () { const B = get_(yk) || { alloc: {}, inv: [], forms: [] };
+          if (a.alloc) { B.total = Math.max(0, Number(a.alloc.total) || 0); B.alloc = {}; Object.keys(a.alloc.cats || {}).slice(0, 20).forEach(function (k) { B.alloc[String(k).slice(0, 40)] = Math.max(0, Number(a.alloc.cats[k]) || 0); }); }
+          if (a.inv) { const x = a.inv, amt = Math.round((Number(x.amt) || 0) * 100) / 100, vat = Math.round((Number(x.vat) || 0) * 100) / 100; if (!(amt > 0)) throw new Error('أدخل مبلغ الفاتورة.'); if (!/^\d{4}-\d\d-\d\d$/.test(x.d || '')) throw new Error('أدخل تاريخ الفاتورة.');
+            const o = { id: x.id || ('i' + Date.now().toString(36)), d: x.d, no: String(x.no || '').slice(0, 40), ven: String(x.ven || '').slice(0, 80), desc: String(x.desc || '').slice(0, 200), cat: String(x.cat || 'أخرى').slice(0, 40), amt: amt, vat: vat, pay: String(x.pay || '').slice(0, 30), f: (x.f || []).map(fid).filter(Boolean).slice(0, 5), by: who, at: today_() };
+            const i = B.inv.findIndex(function (y) { return y.id === o.id; }); if (i >= 0) B.inv[i] = o; else B.inv.push(o); }
+          if (a.del) B.inv = B.inv.filter(function (y) { return y.id !== a.del; });
+          if (a.form) { const f = fid(a.form.f); if (!f) throw new Error('ارفع ملف الاستمارة.'); B.forms.push({ id: 'm' + Date.now().toString(36), t: String(a.form.t || 'استمارة').slice(0, 80), f: f, fn: String(a.form.fn || '').slice(0, 80), by: who, at: today_() }); }
+          if (a.fdel) B.forms = B.forms.filter(function (y) { return y.id !== a.fdel; });
+          put_(yk, B); return { ok: true, b: B }; });
+      return { b: get_(yk) || { alloc: {}, inv: [], forms: [] }, y: yk.slice(7) };
+    }
+    case 'dAPlan': { /* خطة النشاط */
+      const isAct = adm || isRole_(t, 'activity'), isPr = adm || isRole_(t, 'principal'), me = t && t.sid ? t.sid : '';
+      const P = get_('aplan/main') || { items: [], st: 'draft' }, tcls = function (sid) { const T = tt_().t || {}, o = {}; Object.keys(T).forEach(function (k) { if (T[k].sid !== sid) return; (T[k].w || []).forEach(function (d) { (d || []).forEach(function (c) { if (c) o[String(c)] = 1; }); }); }); return Object.keys(o).sort(); };
+      const fid = function (f) { return /^f[0-9a-f]{14}$/.test(f || '') ? f : ''; }, who = adm ? 'مدير المدرسة' : sname_(t.sid);
+      if (a.plan) { if (!isAct) throw new Error('رفع خطة النشاط لرائد النشاط.'); return lock_(function () { const X = get_('aplan/main') || { items: [] }, x = a.plan;
+          if (x.items) X.items = x.items.slice(0, 80).map(function (it, i) { return { id: it.id || ('a' + Date.now().toString(36) + i), t: String(it.t || '').slice(0, 120), goal: String(it.goal || '').slice(0, 300), dom: String(it.dom || '').slice(0, 40), from: String(it.from || '').slice(0, 10), to: String(it.to || '').slice(0, 10), g: (it.g || []).map(Number).filter(function (n) { return n >= 1 && n <= 3; }), cls: (it.cls || []).map(String).slice(0, 40), all: !!it.all }; }).filter(function (it) { return it.t; });
+          if ('file' in x) { X.file = fid(x.file); X.fn = String(x.fn || '').slice(0, 80); } if (x.title) X.title = String(x.title).slice(0, 120);
+          if (x.send) { X.st = 'sent'; X.sentAt = today_(); const e = ev_(today_()); log_(e, 'aplan', '🎨 خطة النشاط بانتظار اعتمادكم — ' + who, ['admin'], {}); put_('ev/' + today_(), e); } else if (X.st !== 'ok') X.st = X.st === 'sent' ? 'sent' : 'draft';
+          put_('aplan/main', X); return { ok: true }; }); }
+      if (a.appr) { if (!isPr) throw new Error('الاعتماد لمدير المدرسة.'); return lock_(function () { const X = get_('aplan/main') || {}; if (a.appr === 'ok') { X.st = 'ok'; X.okAt = today_(); X.note = ''; } else { X.st = 'ret'; X.note = String(a.note || '').slice(0, 300); }
+          put_('aplan/main', X); const e = ev_(today_()); log_(e, 'aplan', a.appr === 'ok' ? '✅ اعتُمدت خطة النشاط — اطّلع على البرامج المرتبطة بفصولك وأضف برامجك المقترحة' : '↩️ أُعيدت خطة النشاط للتعديل: ' + X.note, a.appr === 'ok' ? ['all'] : ['activity'], {}); put_('ev/' + today_(), e); return { ok: true }; }); }
+      if (a.prop) { if (!me) throw new Error('من حساب المعلم.'); if (P.st !== 'ok') throw new Error('لم تُعتمد خطة النشاط بعد.'); return lock_(function () { const L = get_('aprop/' + me) || { list: [] }, x = a.prop;
+          if (x.del) L.list = L.list.filter(function (y) { return y.id !== x.del || y.st === 'ok'; });
+          else { const o = { id: x.id || ('q' + Date.now().toString(36)), t: String(x.t || '').slice(0, 120), desc: String(x.desc || '').slice(0, 600), d: String(x.d || '').slice(0, 10), cls: (x.cls || []).map(String).slice(0, 20), link: String(x.link || '').slice(0, 20), f: (x.f || []).map(function (q) { return { f: fid(q.f), n: String(q.n || '').slice(0, 80) }; }).filter(function (q) { return q.f; }).slice(0, 8), st: x.send ? 's' : 'd', at: today_() };
+            if (!o.t) throw new Error('اكتب اسم البرنامج.'); const i = L.list.findIndex(function (y) { return y.id === o.id; }); if (i >= 0) { if (L.list[i].st === 'ok') throw new Error('البرنامج معتمد.'); L.list[i] = o; } else L.list.push(o);
+            if (x.send) { const e = ev_(today_()); log_(e, 'aplan', '📤 ' + who + ' أرسل برنامج «' + o.t + '» مع الشواهد', ['activity'], {}); put_('ev/' + today_(), e); } }
+          put_('aprop/' + me, L); return { ok: true }; }); }
+      if (a.rev) { if (!isAct && !isPr) throw new Error('للرائد والمدير.'); return lock_(function () { const L = get_('aprop/' + a.rev.sid) || { list: [] }, it = L.list.filter(function (y) { return y.id === a.rev.id; })[0]; if (!it) throw new Error('غير موجود.');
+          it.st = a.rev.v === 'ok' ? 'ok' : 'ret'; it.rep = String(a.rev.rep || '').slice(0, 300); it.revBy = who; put_('aprop/' + a.rev.sid, L);
+          const e = ev_(today_()); log_(e, 'aplan', (it.st === 'ok' ? '✅ قُبل برنامجك «' : '↩️ أُعيد برنامجك «') + it.t + '»' + (it.rep ? ' — ' + it.rep : ''), ['sid:' + a.rev.sid], {}); put_('ev/' + today_(), e); return { ok: true }; }); }
+      const S = coll_('staff'), out = { st: P.st || 'draft', title: P.title || 'خطة النشاط', file: P.file || '', fn: P.fn || '', note: P.note || '', okAt: P.okAt || '', isAct: !!isAct, isPr: !!isPr };
+      if (isAct || isPr) { out.items = P.items || []; const A = coll_('aprop'); out.props = Object.keys(A).map(function (sid) { return { sid: sid, n: (S[sid] || {}).name || '', list: (A[sid].list || []).filter(function (y) { return y.st !== 'd'; }) }; }).filter(function (x) { return x.list.length; }); }
+      if (me) { const C = tcls(me); out.myCls = C; out.mine = P.st === 'ok' ? (P.items || []).filter(function (it) { return it.all || it.cls.some(function (c) { return C.indexOf(c) >= 0; }) || it.g.some(function (g) { return C.some(function (c) { return Math.floor(Number(c) / 100) === g; }); }); }) : []; out.myProps = (get_('aprop/' + me) || { list: [] }).list; }
+      if (!isAct && !isPr && P.st !== 'ok') { out.items = []; }
+      return out;
+    }
     case 'dHours': { if (!adm) throw new Error('للمدير فقط.'); if (a.set) { const x = a.set, okT = function (v, dv) { return /^\d\d:\d\d$/.test(v || '') ? v : dv; };
         put_('hours/cfg', { on: !!x.on, open: okT(x.open, '06:00'), close: okT(x.close, '13:30'), days: (x.days || []).map(Number).filter(function (n) { return n >= 0 && n <= 6; }), off: (x.off || []).map(String).filter(function (v) { return /^\d{4}-\d\d-\d\d$/.test(v); }).slice(0, 60) }); }
       return hoursInfo_(hcfg_()); }
@@ -788,7 +828,7 @@ function dApi_(action, a, t, adm) {
       const m = fmeta_(a.id); if (!m) throw new Error('الملف غير موجود.');
       const okS = caps.indexOf('admin') >= 0 || caps.indexOf('view') >= 0 || caps.indexOf('call') >= 0;
       const okP = t && (t.role === 'p' || t.role === 's') && m.st === t.st;
-      const okC = (m.pub && t && t.role === 't') || (m.ann && (t || adm)) || (m.cl && (caps.indexOf('clean') >= 0 || isDep_(t, adm) || (t && t.role === 'w')));
+      const okC = (m.pub && t && t.role === 't') || (m.ann && (t || adm)) || (m.cl && (caps.indexOf('clean') >= 0 || isDep_(t, adm) || (t && t.role === 'w'))) || (m.bg && (caps.indexOf('budget') >= 0 || isRole_(t, 'principal')));
       if (!okS && !okP && !okC && !(t && t.sid && m.sid === t.sid)) throw new Error('ليست لديك صلاحية لهذا الملف.');
       return fget_(a.id);
     }
@@ -1204,7 +1244,7 @@ function fput_(a, t, adm) {
   const data = String(a.data || ''); if (!data || data.length > 6000000) throw new Error('حجم الملف كبير؛ الحد الأقصى نحو 4 ميجابايت.');
   if (!/^(image\/(jpeg|png|webp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/.test(String(a.type || ''))) throw new Error('يُقبل ملف PDF أو Word أو صورة فقط.');
   const id = 'f' + Utilities.getUuid().replace(/-/g, '').slice(0, 14), sh = fsheet_(), N = 45000, rows = [];
-  const meta = { ann: !!a.ann && annOK_(t, adm), pub: !!a.pub, cl: !!a.cl, name: String(a.name || 'ملف').slice(0, 120), type: a.type, size: Math.round(data.length * 0.75), st: t && t.st ? t.st : '', sid: t && t.sid ? t.sid : '', adm: !!adm, at: Date.now() };
+  const meta = { ann: !!a.ann && annOK_(t, adm), pub: !!a.pub, cl: !!a.cl, bg: !!a.bg, name: String(a.name || 'ملف').slice(0, 120), type: a.type, size: Math.round(data.length * 0.75), st: t && t.st ? t.st : '', sid: t && t.sid ? t.sid : '', adm: !!adm, at: Date.now() };
   for (let i = 0; i < data.length; i += N) rows.push([id, i / N, data.slice(i, i + N), i ? '' : JSON.stringify(meta)]);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
   return { id: id, name: meta.name, type: meta.type, size: meta.size };
