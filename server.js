@@ -472,6 +472,12 @@ function ttRaw_() { return get_('tt/main') || { t: {} }; }
 function tt_() { /* الجدول بعد ربط أرقام فصوله بفصول الكشوف (ttmap/cfg) */
   const T = ttRaw_(), M = get_('ttmap/cfg') || {}; if (!Object.keys(M).length) return T;
   const o = { t: {}, at: T.at }; Object.keys(T.t || {}).forEach(function (k) { const x = T.t[k]; o.t[k] = { name: x.name, sid: x.sid, subj: x.subj, w: (x.w || []).map(function (d) { return (d || []).map(function (c) { return c && M[String(c)] ? M[String(c)] : c; }); }) }; }); return o; }
+function mig206_() { /* إصلاح لمرة واحدة: 207 في الجدول = 205 في الكشوف، و206 شعبة نايف حسام الدين الملحق من 201 */
+  if (get_('mig/m206')) return 'done:' + JSON.stringify(get_('mig/m206')); return lock_(function () { if (get_('mig/m206')) return; const cs = classes_(), C = ttCodes_(), out = { at: Date.now() }; if (!Object.keys(C).length || !Object.keys(cs).length) return 'nodata';
+    if (C['207'] && !cs['207'] && cs['205']) { const M = get_('ttmap/cfg') || {}; if (!M['207']) { M['207'] = '205'; put_('ttmap/cfg', M); out.map = '207>205'; } }
+    let nay = null; Object.keys(cs).forEach(function (k) { (cs[k].list || []).forEach(function (s) { if (!nay && /نايف حسام/.test(nA_(s.n))) nay = { i: s.i, c: k }; }); });
+    if (nay && C['206'] && nay.c !== '206') { const c6 = cs['206'] || { id: '206', g: 2, n: 6, name: clsName_(2, 6), list: [] }; c6.ext = c6.ext || []; if (c6.ext.indexOf(nay.i) < 0) c6.ext.push(nay.i); put_('cls/206', c6); out.ext = nay.i + '@' + nay.c; }
+    put_('mig/m206', out); return JSON.stringify(out) + ' C207=' + !!C['207'] + ' c205=' + !!cs['205'] + ' c207=' + !!cs['207'] + ' C206=' + !!C['206']; }); }
 function ttCodes_() { const T = ttRaw_(), o = {}; Object.keys(T.t || {}).forEach(function (k) { (T.t[k].w || []).forEach(function (d) { (d || []).forEach(function (c) { if (c) o[String(c)] = (o[String(c)] || 0) + 1; }); }); }); return o; }
 function slotsOf_(sid, dw) { /* حصص المعلم في يوم: [{p, cls}] */
   const tt = tt_(), o = []; if (dw > 4) return o;
@@ -729,7 +735,7 @@ function dApi_(action, a, t, adm) {
           return { ok: true }; }); }
       const o = [], d0 = today_(); for (let i = -7; i <= 21; i++) { const x = Utilities.formatDate(new Date(new Date(d0 + 'T12:00:00Z').getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd'), P = get_('pre/' + x); if (!P) continue; Object.keys(P).forEach(function (stu) { const f = findStu_(stu); if (f) o.push(Object.assign({ d: x, stu: stu, n0: f.s.n, c: f.c.id }, P[stu])); }); }
       return { list: o, reasons: PRE_R }; }
-    case 'dBoot': { /* كل ما يحتاجه المنسوب أو المدير */
+    case 'dBoot': { try { mig206_(); } catch (e) {} /* كل ما يحتاجه المنسوب أو المدير */
       mustStaff();
       const d = a.date ? okDate_(a.date) : today_(), cs = classes_(), pub = {};
       const fullPh = adm || caps.indexOf('nabs') >= 0 || caps.indexOf('nlate') >= 0;
