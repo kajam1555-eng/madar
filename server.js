@@ -468,7 +468,11 @@ function uKey_(u) { for (;;) { const k = catCode_(); if (!u[k]) { u[k] = 1; retu
 function clsName_(g, n) { return ['', 'الأول', 'الثاني', 'الثالث'][g] + ' الثانوي / ' + n; }
 
 /* ---------- الجدول ---------- */
-function tt_() { return get_('tt/main') || { t: {} }; }
+function ttRaw_() { return get_('tt/main') || { t: {} }; }
+function tt_() { /* الجدول بعد ربط أرقام فصوله بفصول الكشوف (ttmap/cfg) */
+  const T = ttRaw_(), M = get_('ttmap/cfg') || {}; if (!Object.keys(M).length) return T;
+  const o = { t: {}, at: T.at }; Object.keys(T.t || {}).forEach(function (k) { const x = T.t[k]; o.t[k] = { name: x.name, sid: x.sid, subj: x.subj, w: (x.w || []).map(function (d) { return (d || []).map(function (c) { return c && M[String(c)] ? M[String(c)] : c; }); }) }; }); return o; }
+function ttCodes_() { const T = ttRaw_(), o = {}; Object.keys(T.t || {}).forEach(function (k) { (T.t[k].w || []).forEach(function (d) { (d || []).forEach(function (c) { if (c) o[String(c)] = (o[String(c)] || 0) + 1; }); }); }); return o; }
 function slotsOf_(sid, dw) { /* حصص المعلم في يوم: [{p, cls}] */
   const tt = tt_(), o = []; if (dw > 4) return o;
   Object.keys(tt.t || {}).forEach(function (k) { const x = tt.t[k]; if (x.sid !== sid) return; (x.w[dw] || []).forEach(function (c, p) { if (c) o.push({ p: p + 1, cls: String(c) }); }); });
@@ -731,7 +735,7 @@ function dApi_(action, a, t, adm) {
       const fullPh = adm || caps.indexOf('nabs') >= 0 || caps.indexOf('nlate') >= 0;
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
-      const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
+      const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), ttmap: get_('ttmap/cfg') || {}, ttc: ttCodes_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
       out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {}; const OPM = (get_('oplan/main') || {}).map || {}; out.opm = !!(t && t.sid && Object.keys(OPM).some(function (k2) { return OPM[k2] === t.sid; }));
       return out;
     }
@@ -1250,7 +1254,9 @@ function dApi_(action, a, t, adm) {
         return r;
       });
     }
-    case 'dTT': { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const T = tt_(); const x = T.t[a.key]; if (!x) throw new Error('غير موجود.'); if ('sid' in a) x.sid = a.sid; if ('subj' in a) x.subj = String(a.subj || ''); put_('tt/main', T); return { ok: true, tt: T }; }); }
+    case 'dTT': { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const T = ttRaw_(); const x = T.t[a.key]; if (!x) throw new Error('غير موجود.'); if ('sid' in a) x.sid = a.sid; if ('subj' in a) x.subj = String(a.subj || ''); put_('tt/main', T); return { ok: true, tt: tt_() }; }); }
+    case 'dTTMap': { if (!adm && !isDep_(t)) throw new Error('لمدير المدرسة والوكلاء.'); if (!a.set) return { map: get_('ttmap/cfg') || {}, codes: ttCodes_() };
+      return lock_(function () { const C = ttCodes_(), cl = coll_('cls'), M = {}; Object.keys(a.set || {}).forEach(function (k) { const v = String(a.set[k] || ''); if (C[k] && v && v !== k && cl[v]) M[k] = v; }); put_('ttmap/cfg', M); return { ok: true, map: M, tt: tt_() }; }); }
     case 'dKeys': { if (!adm) throw new Error('للمدير فقط.'); return { skey: coll_('skey') }; }
     case 'dNewKey': { if (!adm) throw new Error('للمدير فقط.'); return lock_(function () { const f = findStu_(a.stu); if (!f) throw new Error('الطالب غير موجود.'); const K = get_('skey/' + f.c.id) || {}, u = allKeys_(); K[a.stu] = K[a.stu] || {}; K[a.stu][a.who === 'p' ? 'pk' : 'k'] = uKey_(u); put_('skey/' + f.c.id, K); return { ok: true, k: K[a.stu] }; }); }
     case 'dStu': { /* تعديل طالب / نقله / إضافة / حذف */
