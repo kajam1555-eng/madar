@@ -404,7 +404,7 @@ function api(action, a) {
    الاستدعاء، حضور المعلمين والانتظار، المناوبة، الإحصائيات، التنبيهات
    ===================================================================== */
 const TZ = 'Asia/Riyadh';
-const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget'];
+const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget', 'oplan'];
 const ABS_TYPES = ['مرضي', 'اضطراري', 'إجازة استثنائية', 'ولادة', 'وفاة', 'مهمة رسمية', 'أخرى'];
 const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
 const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
@@ -642,6 +642,52 @@ function dApi_(action, a, t, adm) {
           put_(yk, B); return { ok: true, b: B }; });
       return { b: get_(yk) || { alloc: {}, inv: [], forms: [] }, y: yk.slice(7) };
     }
+    case 'dOPlan': { /* تكاليف الخطة التشغيلية */
+      const isPr = adm || isRole_(t, 'principal'), me = t && t.sid ? t.sid : '', who = adm ? 'مدير المدرسة' : sname_(me);
+      const P = get_('oplan/main'), M = (P && P.map) || {}, mine = Object.keys(M).filter(function (k) { return me && M[k] === me; });
+      if (!isPr && caps.indexOf('oplan') < 0 && !mine.length) throw new Error('الخطة التشغيلية لمدير المدرسة والمكلَّفين ببرامجها.');
+      const S_ = function (v, n) { return String(v == null ? '' : v).slice(0, n || 300); }, now = Date.now();
+      const LOG = function (n, kind, text) { const L = get_('oplan/log') || { l: [] }; L.l.unshift({ n: n || 0, at: now, kind: kind, text: S_(text, 400) }); L.l = L.l.slice(0, 400); put_('oplan/log', L); };
+      const NOTE = function (msg, aud) { const e = ev_(today_()); log_(e, 'oplan', msg, aud, {}); put_('ev/' + today_(), e); };
+      const prog = function (n) { return ((P && P.programs) || []).filter(function (p) { return p.n === Number(n); })[0]; };
+      if (a.imp) { if (!isPr) throw new Error('استيراد الخطة لمدير المدرسة.'); return lock_(function () { const x = a.imp, O = get_('oplan/main') || {};
+          if (!x || !Array.isArray(x.programs) || !x.programs.length || !x.people) throw new Error('الملف لا يحتوي بيانات الخطة (programs / people).');
+          const K = ['name', 'd', 'sub', 'code', 'sg', 'og', 'kpi', 'base', 'target', 'src', 'owner', 'sup', 'type', 'cat', 'num', 'sem', 'from', 'to', 'place', 'req', 'cost', 'ev'];
+          const pr = x.programs.slice(0, 200).map(function (p) { const o = { n: Number(p.n) || 0, act: !!p.act }; K.forEach(function (k) { o[k] = S_(p[k], 600); }); return o; }).filter(function (p) { return p.n && p.name && /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(p.from) && /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(p.to); });
+          if (!pr.length) throw new Error('لم يُعثر على برامج صالحة في الملف.');
+          const pe = {}; Object.keys(x.people).slice(0, 40).forEach(function (k) { const v = x.people[k] || {}; pe[S_(k, 20)] = { name: S_(v.name, 80), role: S_(v.role, 80) }; });
+          const map = {}; Object.keys(pe).forEach(function (k) { const v = (a.map || {})[k] || (O.map || {})[k] || ''; if (/^[\w-]{1,20}$/.test(v)) map[k] = v; });
+          const N = { school: S_(x.school, 80), year: S_(x.year, 30), people: pe, order: (x.order || Object.keys(pe)).map(String).filter(function (k) { return pe[k]; }), domains: x.domains || {}, sg: x.strategicGoals || x.sg || {}, programs: pr, map: map, iss: O.iss || null, tpl: O.tpl || null, at: now };
+          Object.keys(N.domains).forEach(function (k) { N.domains[k] = S_(N.domains[k], 80); }); Object.keys(N.sg).forEach(function (k) { N.sg[k] = S_(N.sg[k], 160); });
+          put_('oplan/main', N); LOG(0, 'imp', who + ' استورد الخطة التشغيلية (' + pr.length + ' برنامجًا)'); return { ok: true }; }); }
+      if (a.tpl) { if (!isPr) throw new Error('لمدير المدرسة.'); return lock_(function () { const O = get_('oplan/main'); if (!O) throw new Error('استورد الخطة أولًا.'); const v = a.tpl.variables || {}, tp = a.tpl.template || {};
+          O.tpl = { region: S_((tp.header || [])[2] || '', 120), principal: S_(v.principal, 80), duties: (tp.duties || []).slice(0, 12).map(function (s) { return S_(s, 400); }), third: S_(tp.third, 500), fourth: S_(tp.fourth, 400) }; put_('oplan/main', O); return { ok: true }; }); }
+      const STL = function () { const SS = coll_('staff'); return Object.keys(SS).map(function (k) { return { sid: k, n: SS[k].name || '', r: SS[k].roles || [] }; }).filter(function (s) { return s.n; }); };
+      if (!P) return { none: true, isPr: !!isPr, staff: isPr ? STL() : [] };
+      if (a.map) { if (!isPr) throw new Error('لمدير المدرسة.'); return lock_(function () { const O = get_('oplan/main'); Object.keys(a.map).forEach(function (k) { if (!O.people[k]) return; const v = String(a.map[k] || ''); if (!v) delete O.map[k]; else if (/^[\w-]{1,20}$/.test(v)) O.map[k] = v; }); put_('oplan/main', O); return { ok: true }; }); }
+      if (a.iss) { if (!isPr) throw new Error('إصدار القرارات لمدير المدرسة.'); return lock_(function () { const O = get_('oplan/main');
+          if (a.iss.undo) { O.iss = null; put_('oplan/main', O); return { ok: true }; }
+          O.iss = { at: now, num: S_(a.iss.num, 40), date: S_(a.iss.date, 20) }; put_('oplan/main', O); LOG(0, 'iss', 'أصدر مدير المدرسة قرارات التكليف واعتمدها');
+          const aud = Object.keys(O.map).filter(function (k) { return k !== 'dir'; }).map(function (k) { return 'sid:' + O.map[k]; });
+          if (aud.length) NOTE('📜 صدر قرار تكليفك بتنفيذ برامج الخطة التشغيلية — اطّلع عليه واضغط «استلمت التكليف»', aud); return { ok: true }; }); }
+      if (a.ack) { const k = String(a.ack); if (mine.indexOf(k) < 0) throw new Error('هذا القرار ليس لك.'); if (!P.iss) throw new Error('لم يصدر القرار بعد.'); return lock_(function () { const A = get_('oplan/ack') || {}; if (!A[k]) { A[k] = { at: now, by: me }; put_('oplan/ack', A); LOG(0, 'ack', P.people[k].name + ' استلم قرار التكليف'); NOTE('📜 ' + P.people[k].name + ' استلم قرار تكليف الخطة التشغيلية', ['admin']); } return { ok: true }; }); }
+      if (a.upd) { const x = a.upd, p = prog(x.n); if (!p) throw new Error('برنامج غير موجود.'); if (!isPr && mine.indexOf(p.owner) < 0) throw new Error('تحديث البرنامج للمكلَّف به ومدير المدرسة.');
+        const ev = S_(x.evidence, 500).trim(); if (ev && !/^https:\/\//.test(ev)) throw new Error('رابط الشواهد يجب أن يبدأ بـ https://');
+        if (['ns', 'ip', 'done', 'late', 'no'].indexOf(x.status) < 0) throw new Error('حالة غير صالحة.');
+        return lock_(function () { const U = get_('oplan/upd') || {}, pg = Math.max(0, Math.min(100, Math.round(Number(x.progress) || 0)));
+          U['p' + p.n] = { status: x.status, progress: pg, kpi: S_(x.kpi, 200), evidence: ev, files: (x.files || []).map(function (q) { return { f: /^f[0-9a-f]{14}$/.test(q.f || '') ? q.f : '', n: S_(q.n, 80) }; }).filter(function (q) { return q.f; }).slice(0, 10), impact: S_(x.impact, 2000), issues: S_(x.issues, 2000), recs: S_(x.recs, 2000), rev: now, by: who, person: isPr && mine.indexOf(p.owner) < 0 ? 'dir' : p.owner };
+          put_('oplan/upd', U); const STT = { ns: 'لم يبدأ', ip: 'جارٍ التنفيذ', done: 'منفذ', late: 'متأخر', no: 'لم يُنفذ' };
+          LOG(p.n, 'update', who + ': ' + STT[x.status] + ' بنسبة ' + pg + '%');
+          if (!isPr) NOTE('🎯 تحديث على برنامج «' + p.name + '» من ' + who + ' بانتظار اعتمادكم (' + pg + '%)', ['admin']); return { ok: true }; }); }
+      if (a.apr) { if (!isPr) throw new Error('الاعتماد لمدير المدرسة.'); const p = prog(a.apr.n); if (!p) throw new Error('برنامج غير موجود.');
+        return lock_(function () { const U = (get_('oplan/upd') || {})['p' + p.n]; if (!U) throw new Error('لا يوجد تحديث للاعتماد.'); const st = a.apr.state === 'approved' ? 'approved' : 'returned', note = S_(a.apr.note, 1000);
+          if (st === 'returned' && !note) throw new Error('اكتب سبب الإعادة.'); const A = get_('oplan/apr') || {}; A['p' + p.n] = { state: st, note: note, rev: U.rev, at: now }; put_('oplan/apr', A);
+          LOG(p.n, st, st === 'approved' ? 'اعتمد مدير المدرسة التحديث' + (note ? ': ' + note : '') : 'أعاد مدير المدرسة التحديث: ' + note);
+          const sid = P.map[p.owner]; if (sid && p.owner !== 'dir') NOTE((st === 'approved' ? '✅ اعتُمد تحديثك على برنامج «' : '↩️ أُعيد تحديثك على برنامج «') + p.name + '»' + (note ? ' — ' + note : ''), ['sid:' + sid]); return { ok: true }; }); }
+      const out = { plan: P, upd: get_('oplan/upd') || {}, apr: get_('oplan/apr') || {}, ack: get_('oplan/ack') || {}, log: ((get_('oplan/log') || {}).l || []).slice(0, 120), mine: mine, isPr: !!isPr, now: now };
+      if (isPr) out.staff = STL();
+      const SS2 = coll_('staff'); out.names = {}; Object.keys(P.map || {}).forEach(function (k) { out.names[k] = (SS2[P.map[k]] || {}).name || ''; }); return out;
+    }
     case 'dAPlan': { /* خطة النشاط */
       const isAct = adm || isRole_(t, 'activity'), isPr = adm || isRole_(t, 'principal'), me = t && t.sid ? t.sid : '';
       const P = get_('aplan/main') || { items: [], st: 'draft' }, tcls = function (sid) { const T = tt_().t || {}, o = {}; Object.keys(T).forEach(function (k) { if (T[k].sid !== sid) return; (T[k].w || []).forEach(function (d) { (d || []).forEach(function (c) { if (c) o[String(c)] = 1; }); }); }); return Object.keys(o).sort(); };
@@ -686,7 +732,7 @@ function dApi_(action, a, t, adm) {
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
       const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
-      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {};
+      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {}; const OPM = (get_('oplan/main') || {}).map || {}; out.opm = !!(t && t.sid && Object.keys(OPM).some(function (k2) { return OPM[k2] === t.sid; }));
       return out;
     }
     case 'dDay': { mustStaff(); const d = okDate_(a.date); const e = Object.assign({}, ev_(d)); e.log = feed_(d, audOf_(t, adm)); return { date: d, att: att_(d), ev: e, now: nowHM_(), today: today_() }; }
