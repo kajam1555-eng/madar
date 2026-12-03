@@ -404,7 +404,7 @@ function api(action, a) {
    الاستدعاء، حضور المعلمين والانتظار، المناوبة، الإحصائيات، التنبيهات
    ===================================================================== */
 const TZ = 'Asia/Riyadh';
-const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget', 'oplan'];
+const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget', 'oplan', 'line'];
 const ABS_TYPES = ['مرضي', 'اضطراري', 'إجازة استثنائية', 'ولادة', 'وفاة', 'مهمة رسمية', 'أخرى'];
 const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
 const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
@@ -497,6 +497,12 @@ function migDel3_() { /* لمرة واحدة: حذف علي بن سعيد الج
       if (!c.list.length && !(c.ext || []).length && !C[k]) { del_('cls/' + k); del_('skey/' + k); out.rmCls = k; } else put_('cls/' + k, c);
       gone.forEach(function (s) { out.del.push(s.n); }); });
     put_('mig/mdel3', out); return out; }); }
+function lineCfg_() { /* إعداد الطابور: المشرف الأستاذ عبدالوهاب العوسي، والمستثنون حسب توجيه المدير */
+  const C = get_('line/cfg'); if (C && C.init) return C; const SS = coll_('staff'); if (!Object.keys(SS).length) return { sup: [], ex: [] };
+  const W = function (n) { return nA_(n).split(' ').filter(function (w) { return w && w !== 'بن'; }); }, has = function (w, t) { return w.some(function (x) { return x.indexOf(t) >= 0; }); };
+  const EX = [function (w) { return w[0] === nA_('زيد') && has(w, nA_('رشيد')); }, function (w) { return w[0] === nA_('رائد') && has(w, nA_('جعفري')); }, function (w) { return w[0] === nA_('حسين') && has(w, nA_('باشا')); }, function (w) { return w[0] === nA_('زهير'); }, function (w) { return (w[0] === nA_('ابراهيم')) && has(w, nA_('درهمي')); }, function (w) { return w[0] === nA_('علي') && has(w, nA_('عمري')); }, function (w) { return w[0] === nA_('عبدالله') && has(w, nA_('بلوشي')); }];
+  const N = { sup: [], ex: [], init: true }; Object.keys(SS).forEach(function (k) { const w = W(SS[k].name || ''); if (!w.length) return; if (w[0] === nA_('عبدالوهاب') && has(w, nA_('عوسي'))) N.sup.push(k); if (EX.some(function (f) { return f(w); })) N.ex.push(k); });
+  put_('line/cfg', N); return N; }
 function mig206_() { /* إصلاح لمرة واحدة: 207 في الجدول = 205 في الكشوف، و206 شعبة نايف حسام الدين الملحق من 201 */
   if (get_('mig/m206')) return 'done:' + JSON.stringify(get_('mig/m206')); return lock_(function () { if (get_('mig/m206')) return; const cs = classes_(), C = ttCodes_(), out = { at: Date.now() }; if (!Object.keys(C).length || !Object.keys(cs).length) return 'nodata';
     if (C['207'] && !cs['207'] && cs['205']) { const M = get_('ttmap/cfg') || {}; if (!M['207']) { M['207'] = '205'; put_('ttmap/cfg', M); out.map = '207>205'; } }
@@ -677,6 +683,29 @@ function dApi_(action, a, t, adm) {
           put_(yk, B); return { ok: true, b: B }; });
       return { b: get_(yk) || { alloc: {}, inv: [], forms: [] }, y: yk.slice(7) };
     }
+    case 'dLine': { /* متابعة الطابور الصباحي */
+      const C = lineCfg_(), me = t && t.sid ? t.sid : '', isPr = adm || isRole_(t, 'principal'), sup = !!me && C.sup.indexOf(me) >= 0, dep = isDep_(t, adm);
+      if (!isPr && !sup && !dep && caps.indexOf('line') < 0) throw new Error('متابعة الطابور لمشرف الطابور ومدير المدرسة والوكلاء.');
+      const canEd = isPr || sup, SS = coll_('staff'), ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d <= today_(); };
+      const list = function () { return Object.keys(SS).filter(function (k) { return SS[k].name && C.ex.indexOf(k) < 0; }).map(function (k) { return { sid: k, n: SS[k].name }; }).sort(function (a, b) { return a.n.localeCompare(b.n, 'ar'); }); };
+      if (a.cfg) { if (!isPr) throw new Error('الإعدادات لمدير المدرسة.'); return lock_(function () { const N = { sup: (a.cfg.sup || []).filter(function (k) { return SS[k]; }).slice(0, 3), ex: (a.cfg.ex || []).filter(function (k) { return SS[k]; }), init: true }; put_('line/cfg', N); return { ok: true }; }); }
+      if (a.save) { if (!canEd) throw new Error('التسجيل لمشرف الطابور.'); const d = a.save.date; if (!ok(d)) throw new Error('تاريخ غير صالح.');
+        return lock_(function () { const L = list(), ids = L.map(function (x) { return x.sid; }), R = get_('line/' + d) || { s: {}, n: {} }, s = {}, n = {};
+          Object.keys(a.save.s || {}).forEach(function (k) { const v = a.save.s[k]; if (ids.indexOf(k) >= 0 && ['p', 'a', 'e'].indexOf(v) >= 0) s[k] = v; });
+          Object.keys(a.save.n || {}).forEach(function (k) { if (s[k] && a.save.n[k]) n[k] = String(a.save.n[k]).slice(0, 200); });
+          const first = !R.at; R.s = s; R.n = n; R.by = adm ? 'مدير المدرسة' : sname_(me); R.at = Date.now(); put_('line/' + d, R);
+          const cnt = { p: 0, a: 0, e: 0 }; Object.keys(s).forEach(function (k) { cnt[s[k]]++; });
+          if (first && d === today_()) { const e = ev_(d); log_(e, 'line', '🌅 الطابور الصباحي: حضر ' + cnt.p + ' · لم يحضر ' + cnt.a + ' · مستأذن ' + cnt.e + ' — ' + R.by, ['admin'], {}); put_('ev/' + d, e); }
+          return { ok: true, cnt: cnt }; }); }
+      if (a.rep) { const f = a.rep.from, to = a.rep.to; if (!ok(f) || !ok(to) || f > to) throw new Error('فترة غير صالحة.'); const L = list(), agg = {}, days = [];
+        L.forEach(function (x) { agg[x.sid] = { n: x.n, p: 0, a: 0, e: 0, ad: [] }; });
+        let dt = new Date(f + 'T12:00:00'); const end = new Date(to + 'T12:00:00'); let g = 0;
+        while (dt <= end && g++ < 200) { const ds = Utilities.formatDate(dt, TZ, 'yyyy-MM-dd'), R = get_('line/' + ds); if (R && R.s) { days.push(ds); Object.keys(R.s).forEach(function (k) { if (agg[k]) { agg[k][R.s[k]]++; if (R.s[k] !== 'p') agg[k].ad.push(ds + (R.s[k] === 'e' ? 'ع' : '')); } }); } dt.setDate(dt.getDate() + 1); }
+        return { days: days, rows: Object.keys(agg).map(function (k) { return Object.assign({ sid: k }, agg[k]); }) }; }
+      const d = ok(a.date) ? a.date : today_(), out = { date: d, list: list(), rec: get_('line/' + d) || null, canEd: canEd, isPr: !!isPr, sup: C.sup.map(function (k) { return { sid: k, n: (SS[k] || {}).name || '' }; }) };
+      if (isPr) { out.all = Object.keys(SS).filter(function (k) { return SS[k].name; }).map(function (k) { return { sid: k, n: SS[k].name }; }).sort(function (x, y) { return x.n.localeCompare(y.n, 'ar'); }); out.ex = C.ex; }
+      return out;
+    }
     case 'dOPlan': { /* تكاليف الخطة التشغيلية */
       const isPr = adm || isRole_(t, 'principal'), me = t && t.sid ? t.sid : '', who = adm ? 'مدير المدرسة' : sname_(me);
       const P = get_('oplan/main'), M = (P && P.map) || {}, mine = Object.keys(M).filter(function (k) { return me && M[k] === me; });
@@ -767,7 +796,7 @@ function dApi_(action, a, t, adm) {
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
       const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), ttmap: get_('ttmap/cfg') || {}, ttc: ttCodes_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
-      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {}; const OPM = (get_('oplan/main') || {}).map || {}; out.opm = !!(t && t.sid && Object.keys(OPM).some(function (k2) { return OPM[k2] === t.sid; }));
+      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {}; const LCF = lineCfg_(); out.lsup = !!(t && t.sid && LCF.sup.indexOf(t.sid) >= 0); const OPM = (get_('oplan/main') || {}).map || {}; out.opm = !!(t && t.sid && Object.keys(OPM).some(function (k2) { return OPM[k2] === t.sid; }));
       return out;
     }
     case 'dDay': { mustStaff(); const d = okDate_(a.date); const e = Object.assign({}, ev_(d)); e.log = feed_(d, audOf_(t, adm)); return { date: d, att: att_(d), ev: e, now: nowHM_(), today: today_() }; }
