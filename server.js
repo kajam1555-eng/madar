@@ -179,7 +179,7 @@ function api(action, a) {
     const t = who_(a.tt), adm = who_(a.ta);
     if (action === 'dBatch') return { r: (a.calls || []).slice(0, 16).map(function (c) { return api(c[0], Object.assign({}, c[1] || {}, { ta: a.ta, tt: a.tt })); }) };
     if (/^d[A-Z]/.test(action)) return dApi_(action, a, t && t.role !== 'admin' ? t : null, adm && adm.role === 'admin' ? adm : null);
-    if (action === 'stuLogin') return { token: stuLogin_(a.code) };
+    if (action === 'stuLogin') return { token: stuLogin_(a.code, a.as) };
     if (/^stu(Fam|Switch|FamAdd|FamPh)$/.test(action)) return famApi_(action, a, t);
     if (action === 'stuMe') { if (t && t.role === 'w') return workerMe_(t); return stuMe_(t && (t.role === 's' || t.role === 'p') ? t : null); }
     if (action === 'wDone') return workerDone_(t, a);
@@ -1396,7 +1396,7 @@ function matchStaff_(name, sf) {
 }
 
 /* ---------- حساب الطالب وولي الأمر ---------- */
-function stuLogin_(code) {
+function stuLogin_(code, as) {
   const c = String(code || '').toUpperCase().replace(/\s/g, '');
   if (!/^[A-Z0-9]{8}$/.test(c)) throw new Error('الرمز 8 خانات من أرقام وحروف.');
   limit_('stu' + c.slice(0, 3), 12, 900); limit_('stuall', 400, 900);
@@ -1404,8 +1404,8 @@ function stuLogin_(code) {
   const K = coll_('skey');
   for (const cls in K) for (const st in K[cls]) {
     const x = K[cls][st];
-    if (x.k === c) return token_({ role: 's', st: st, cls: cls });
-    if (x.pk === c) return token_({ role: 'p', st: st, cls: cls });
+    if (x.k === c) { if (as === 'p') throw new Error('هذا رمز الطالب — اختر تبويب «الطالب» للدخول به.'); return token_({ role: 's', st: st, cls: cls }); }
+    if (x.pk === c) { if (as === 's') throw new Error('هذا رمز ولي الأمر — اختر تبويب «ولي الأمر» للدخول به.'); return token_({ role: 'p', st: st, cls: cls }); }
   }
   throw new Error('الرمز غير صحيح. تأكد منه أو راجع إدارة المدرسة.');
 }
