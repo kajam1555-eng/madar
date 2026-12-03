@@ -94,16 +94,24 @@ function valid_(o) {
   const k = (get_('secrets/' + o.sid) || {}).key || '';
   return !o.k || !k || o.k === k;
 }
+/* حد الأجهزة لكل حساب: الجهاز الأقدم يُسجَّل خروجه تلقائيًا عند تجاوز الحد */
+const DEV_CAP = { admin: 3, p: 3, s: 2, w: 2, staff: 2 };
+function acct_(o) { return o.role === 'admin' ? 'admin' : o.role === 's' || o.role === 'p' ? o.role + ':' + o.st : o.role === 'w' ? 'w:' + o.wid : 'staff:' + o.sid; }
+function devCap_(o) { return DEV_CAP[o.role === 'admin' || o.role === 's' || o.role === 'p' || o.role === 'w' ? o.role : 'staff']; }
 function token_(o) {
   const t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   stamp_(o); CACHE.put('T' + t, JSON.stringify(o), 21600);
-  try { put_(devKey_(t), { o: o, at: Date.now() }); } catch (e) {}
+  try { const dk = devKey_(t); put_(dk, { o: o, at: Date.now() });
+    const lk = 'devl/' + hash_('acct:' + acct_(o)).slice(0, 40), L = (get_(lk) || { l: [] }).l.filter(function (x) { const d = get_(x.k); return d && !d.out; });
+    L.push({ k: dk, at: Date.now() }); const cap = devCap_(o);
+    while (L.length > cap) { const old = L.shift(); put_(old.k, { out: true, at: 0 }); CACHE.put('R' + old.k, '1', 21600); }
+    put_(lk, { l: L }); } catch (e) {}
   return t;
 }
 function who_(t) {
   if (!t) return null;
   let o = null; const v = CACHE.get('T' + t);
-  if (v) o = JSON.parse(v);
+  if (v) { if (CACHE.get('R' + devKey_(t))) { CACHE.remove('T' + t); return null; } o = JSON.parse(v); }
   else { const d = get_(devKey_(t)); if (d && !d.out && Date.now() - (d.at || 0) < DEV_MS) o = d.o; }
   if (!valid_(o)) return null;
   CACHE.put('T' + t, JSON.stringify(o), 21600);
