@@ -249,7 +249,7 @@ function api(action, a) {
         return { token: token_({ role: 't', sid: a.sid }) };
       }
       case 'pinLogin': {
-        checkCat_(a.sid, a.cat);
+        limit_('pall', 300, 900); checkCat_(a.sid, a.cat);
         const sec = get_('secrets/' + a.sid);
         if (!sec || String(a.pin) !== String(sec.code)) throw new Error('الرمز الشخصي غير صحيح.');
         return { token: token_({ role: 't', sid: a.sid }) };
@@ -1174,6 +1174,7 @@ function dApi_(action, a, t, adm) {
     }
     case 'dProf': { /* الصورة الشخصية والتوقيع للمنسوب */
       if (a.set) { if (!t || !t.sid) throw new Error('للمنسوبين فقط.'); return lock_(function () { const k = 'prof/' + t.sid, P = get_(k) || {}; ['photo', 'sig'].forEach(function (z) { if (a[z] !== undefined) { const v = String(a[z] || ''); if (v && !/^data:image\/(png|jpeg|webp);base64,/.test(v)) throw new Error('صورة غير صالحة.'); P[z] = v; } }); put_(k, P); return { ok: true, prof: P }; }); }
+      if (!t && !adm) throw new Error('انتهت الجلسة، ادخل مرة أخرى.'); limit_('pf' + (t && (t.sid || t.st || t.wid) || 'a'), 120, 600);
       const sid = String(a.sid || (t && t.sid) || ''); return { prof: get_('prof/' + sid) || {} };
     }
     case 'dCert': {
