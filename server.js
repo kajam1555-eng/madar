@@ -523,7 +523,7 @@ function lvId_() { let r = ''; try { r = Utilities.getUuid().replace(/-/g, ''); 
 function lvMe_(t, adm) { /* مفاتيح هوية المستخدم لمطابقة الجمهور */
   if (adm) return ['adm'];
   if (t.role === 's' || t.role === 'p') { const f = findStu_(t.st), c = f ? f.c.id : ''; return t.role === 's' ? ['s:' + t.st, 'sc:' + c, 'sall'] : ['p:' + t.st, 'pc:' + c, 'pall']; }
-  return ['sid:' + t.sid, 'tall'];
+  const cm = coll_('committees'), o = ['sid:' + t.sid, 'tall']; Object.keys(cm).forEach(function (k) { if (cm[k] && isMem_(cm[k], t.sid)) o.push('com:' + k); }); return o;
 }
 function lvKey_(t, adm) { return adm ? 'adm' : t.role === 's' ? 's:' + t.st : t.role === 'p' ? 'p:' + t.st : 'sid:' + t.sid; }
 function lvNameOf_(k) { const m = /^(sid|s|p):(.+)$/.exec(k); if (!m) return k === 'adm' ? 'مدير المدرسة' : k; if (m[1] === 'sid') return sname_(m[2]) || m[2]; const f = findStu_(m[2]); return f ? (m[1] === 'p' ? 'ولي أمر ' : '') + f.s.n : m[2]; }
@@ -532,17 +532,22 @@ function lvAudLog_(aud) { /* تحويل جمهور البث إلى مفاتيح 
   const o = {}, cs = classes_();
   (aud || []).forEach(function (k) { const m = /^([a-z]+):?(.*)$/.exec(k); if (!m) return;
     if (k === 'tall') o.all = 1; else if (k === 'sall') o.students = 1; else if (k === 'pall') o.parents = 1;
+    else if (m[1] === 'com') { const c = get_('committees/' + m[2]); if (c) comMembersIds_(c).forEach(function (x) { o['sid:' + x] = 1; }); }
     else if (m[1] === 'sid') o['sid:' + m[2]] = 1; else if (m[1] === 's') o['stu:' + m[2]] = 1; else if (m[1] === 'p') o['p:' + m[2]] = 1;
     else if (m[1] === 'sc' || m[1] === 'pc') ((cs[m[2]] || {}).list || []).forEach(function (x) { o[(m[1] === 'sc' ? 'stu:' : 'p:') + x.i] = 1; }); });
   return Object.keys(o);
 }
 function lvAudCount_(aud) { const cs = classes_(); let n = 0, all = 0; Object.keys(cs).forEach(function (c) { all += (cs[c].list || []).length; }); const has = function (k) { return (aud || []).indexOf(k) >= 0; };
   if (has('tall')) n += Object.keys(coll_('staff')).length; if (has('sall')) n += all; if (has('pall')) n += all;
-  (aud || []).forEach(function (k) { const m = /^(sc|pc):(.+)$/.exec(k); if (m) { if (!has(m[1] === 'sc' ? 'sall' : 'pall')) n += ((cs[m[2]] || {}).list || []).length; } else if (/^sid:/.test(k)) { if (!has('tall')) n++; } else if (/^(s|p):/.test(k)) n++; }); return n; }
+  (aud || []).forEach(function (k) { const cm = /^com:(.+)$/.exec(k); if (cm) { const c = get_('committees/' + cm[1]); if (c && !has('tall')) n += comMembersIds_(c).length; return; } const m = /^(sc|pc):(.+)$/.exec(k); if (m) { if (!has(m[1] === 'sc' ? 'sall' : 'pall')) n += ((cs[m[2]] || {}).list || []).length; } else if (/^sid:/.test(k)) { if (!has('tall')) n++; } else if (/^(s|p):/.test(k)) n++; }); return n; }
 function lvNotify_(L, msg, aud) { const d = today_(), e = ev_(d); log_(e, 'live', msg, aud || lvAudLog_(L.aud), { live: L.id }); put_('ev/' + d, e); }
+function lvSigners_(L) { /* المنسوبون المعنيون بتوقيع المحضر */
+  const o = {}; (L.aud || []).forEach(function (k) { let m = /^sid:(.+)$/.exec(k); if (m) o[m[1]] = 1; m = /^com:(.+)$/.exec(k); if (m) { const c = get_('committees/' + m[1]); if (c) comMembersIds_(c).forEach(function (x) { o[x] = 1; }); } });
+  Object.keys(L.joins || {}).forEach(function (k) { const m = /^sid:(.+)$/.exec(k); if (m) o[m[1]] = 1; }); Object.keys(L.sigs || {}).forEach(function (k) { o[k] = 1; });
+  if (/^s\d|^[\w-]+$/.test(L.by || '') && L.by !== 'adm') delete o[L.by]; return Object.keys(o); }
 function lvPub_(L, me) { /* ما يُرسل للعميل */
   const o = {}; ['id', 'kind', 'title', 'note', 'by', 'byN', 'plat', 'url', 'room', 'at', 'dur', 'aud', 'audN', 'st', 't0', 't1', 'notes', 'recs', 'pub', 'created'].forEach(function (k) { o[k] = L[k]; });
-  o.nJ = Object.keys(L.joins || {}).length; o.nA = Object.keys(L.ack || {}).length; o.nAud = lvAudCount_(L.aud); o.joined = !!(L.joins || {})[me]; o.acked = !!(L.ack || {})[me];
+  o.nJ = Object.keys(L.joins || {}).length; o.nA = Object.keys(L.ack || {}).length; const sg = lvSigners_(L); o.nS = sg.length; o.nSg = sg.filter(function (x) { return (L.sigs || {})[x]; }).length; o.needSig = /^sid:/.test(me) && sg.indexOf(me.slice(4)) >= 0; o.signed = !!(L.sigs || {})[me.slice(4)]; o.nAud = lvAudCount_(L.aud); o.joined = !!(L.joins || {})[me]; o.acked = !!(L.ack || {})[me];
   return o; }
 function lvCan_(t, adm) { return !!adm || isDep_(t, adm) || isRole_(t, 'counselor') || isRole_(t, 'activity') || capsOf_(t, false).indexOf('live') >= 0; }
 function lvAllowAud_(aud, t, adm) { /* المعلم: زملاؤه وطلاب فصوله وأولياء أمورهم فقط */
@@ -555,7 +560,7 @@ function lvAllowAud_(aud, t, adm) { /* المعلم: زملاؤه وطلاب ف�
 function lvList_(t, adm, brief) {
   const keys = lvMe_(t, adm), me = lvKey_(t, adm), lim = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10), now = vNow_(), d = today_();
   const all = coll_('live'); let items = Object.keys(all).map(function (k) { return all[k]; }).filter(function (L) { return L && L.id && String(L.at || '').slice(0, 10) >= lim && lvSees_(L, keys, t, adm); });
-  if (brief) items = items.filter(function (L) { return L.st === 'live' || (L.st === 'sched' && String(L.at).slice(0, 10) === d); });
+  if (brief) { const rec = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10); items = items.filter(function (L) { if (L.st === 'live' || (L.st === 'sched' && String(L.at).slice(0, 10) === d)) return true; if (!L.pub || String(L.at).slice(0, 10) < rec) return false; if (t && t.sid) return lvSigners_(L).indexOf(t.sid) >= 0 && !(L.sigs || {})[t.sid]; return !adm && !(L.ack || {})[me]; }); }
   items.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
   return items.map(function (L) { const o = lvPub_(L, me); o.mine = !!(adm && L.by === 'adm') || !!(t && t.sid && L.by === t.sid); if (o.mine || adm || (t && t.sid && isRole_(t, 'principal'))) { o.att = Object.keys(L.joins || {}).map(function (k) { return { k: k, n: L.joins[k].n, at: L.joins[k].at }; }); o.ackL = Object.keys(L.ack || {}).map(function (k) { return { k: k, n: lvNameOf_(k), at: L.ack[k] }; }); } return o; });
 }
@@ -589,7 +594,7 @@ function dLive_(a, t, adm) {
     L.kind = q.kind === 'bc' ? 'bc' : 'mt'; L.title = S_(q.title, 140); if (!L.title) throw new Error('اكتب عنوان البث أو الاجتماع.'); L.note = S_(q.note, 800);
     L.at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q.at || '') ? q.at : vNow_().slice(0, 16); L.dur = Math.max(5, Math.min(240, +q.dur || 45));
     L.plat = q.plat === 'link' ? 'link' : 'madar'; if (L.plat === 'link') { const u = String(q.url || '').trim(); if (!/^https:\/\/(meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|[\w.-]*zoom\.us|meet\.jit\.si)\//.test(u)) throw new Error('رابط غير مدعوم: Google Meet أو Teams أو Zoom.'); L.url = u.slice(0, 400); L.room = ''; } else { L.room = L.room || ('Madar-' + lvId_()); L.url = ''; }
-    const aud = lvAllowAud_((q.aud || []).map(function (x) { return S_(x, 40); }).filter(function (x) { return /^(tall|sall|pall|(sid|s|p|sc|pc):[\w-]+)$/.test(x); }), t, adm);
+    const aud = lvAllowAud_((q.aud || []).map(function (x) { return S_(x, 40); }).filter(function (x) { return /^(tall|sall|pall|(sid|s|p|sc|pc|com):[\w-]+)$/.test(x); }), t, adm);
     if (!aud.length) throw new Error('اختر الجمهور المستهدف.'); L.aud = aud.slice(0, 300); L.audN = S_(q.audN, 200);
     put_('live/' + L.id, L);
     if (isNew) lvNotify_(L, (L.kind === 'bc' ? '📡 دعوة لبث مباشر: ' : '🎥 دعوة لاجتماع: ') + L.title + ' — ' + L.at.replace('T', ' الساعة ') + ' — من ' + L.byN);
@@ -600,6 +605,11 @@ function dLive_(a, t, adm) {
     L.recs = (a.min.recs || []).map(function (x) { return { t: S_(x.t, 400), w: S_(x.w, 80), d: /^\d{4}-\d{2}-\d{2}$/.test(x.d || '') ? x.d : '' }; }).filter(function (x) { return x.t; }).slice(0, 30);
     if (a.min.pub && !L.pub) { L.pub = Date.now(); lvNotify_(L, '📝 صدر محضر «' + L.title + '» — اطّلع على النقاط والتوصيات'); } else if (a.min.unpub) L.pub = 0;
     put_('live/' + L.id, L); return { ok: true }; }); }
+  if (a.sign) { if (!t || !t.sid) throw new Error('التوقيع للمنسوبين.'); return lock_(function () { const L = get_('live/' + S_(a.sign, 40)); if (!L || !L.pub) throw new Error('المحضر غير منشور بعد.'); if (lvSigners_(L).indexOf(t.sid) < 0) throw new Error('لست من الموقّعين على هذا المحضر.');
+    const sg = sigOk_(a.sig); if (sg) { const x = get_('acks/' + t.sid) || {}; x.sig = sg; x.name = x.name || sname_(t.sid); put_('acks/' + t.sid, x); }
+    L.sigs = L.sigs || {}; L.sigs[t.sid] = { at: Date.now() }; L.ack = L.ack || {}; L.ack['sid:' + t.sid] = L.ack['sid:' + t.sid] || Date.now(); put_('live/' + L.id, L); return { ok: true }; }); }
+  if (a.sheet) { const L = get_('live/' + S_(a.sheet, 40)), keys = lvMe_(t, adm); if (!L || !lvSees_(L, keys, t, adm)) throw new Error('غير متاح.');
+    return { rows: lvSigners_(L).map(function (sid) { const sg = (L.sigs || {})[sid], ak = get_('acks/' + sid) || {}; return { sid: sid, n: sname_(sid) || sid, att: !!(L.joins || {})['sid:' + sid], at: sg ? sg.at : 0, sig: sg ? (ak.sig || '') : '' }; }), org: (function () { const ak = L.by && L.by !== 'adm' ? (get_('acks/' + L.by) || {}) : {}; return { n: L.byN, sig: ak.sig || '' }; })() }; }
   if (a.del) { return lock_(function () { const L = own(a.del); del_('live/' + L.id); return { ok: true }; }); }
   /* قائمة */
   const out = { items: lvList_(t, adm, !!a.brief), me: me, big: big, can: big };
@@ -607,6 +617,7 @@ function dLive_(a, t, adm) {
   out.reqs = lvReqs_(me);
   const cs = classes_(), my = adm || big ? Object.keys(cs) : clsOfTeacher_(t.sid);
   out.cls = my.filter(function (c) { return cs[c]; }).sort().map(function (c) { return { id: c, n: cs[c].name || c, l: (cs[c].list || []).map(function (x) { return { i: x.i, n: x.n }; }) }; });
+  const cm = coll_('committees'); out.coms = Object.keys(cm).filter(function (k) { return cm[k] && cm[k].name; }).map(function (k) { return { id: k, n: cm[k].name, k: cm[k].kind || 'لجنة', c: comMembersIds_(cm[k]).length }; });
   const sc = coll_('staff'); out.staff = Object.keys(sc).filter(function (k) { return sc[k] && sc[k].name && !sc[k].off; }).map(function (k) { return { id: k, n: sc[k].name }; }).sort(function (x, y) { return x.n.localeCompare(y.n, 'ar'); });
   return out;
 }
