@@ -837,6 +837,12 @@ function dApi_(action, a, t, adm) {
           return { ok: true }; }); }
       const o = [], d0 = today_(); for (let i = -7; i <= 21; i++) { const x = Utilities.formatDate(new Date(new Date(d0 + 'T12:00:00Z').getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd'), P = get_('pre/' + x); if (!P) continue; Object.keys(P).forEach(function (stu) { const f = findStu_(stu); if (f) o.push(Object.assign({ d: x, stu: stu, n0: f.s.n, c: f.c.id }, P[stu])); }); }
       return { list: o, reasons: PRE_R }; }
+    case 'dMyDay': { /* حصص المعلم اليوم: الحالية والقادمة */
+      if (!t || !t.sid) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
+      const d = today_(), now = vNow_().slice(11), dw = new Date(d + 'T12:00:00Z').getUTCDay(), c = dcfg_(), T = tt_().t || {}, cs = classes_(), L = [];
+      if (dw <= 4) Object.keys(T).forEach(function (k) { const x = T[k]; if (x.sid !== t.sid) return; ((x.w || [])[dw] || []).forEach(function (cl, i) { if (cl && c.times[i]) L.push({ p: i + 1, cls: String(cl), name: (cs[cl] || {}).name || String(cl), subj: x.subj || '', f: c.times[i][0], to: c.times[i][1] }); }); });
+      L.sort(function (a, b) { return a.p - b.p; }); return { d: d, now: now, dw: dw, list: L };
+    }
     case 'dBoot': { try { mig206_(); } catch (e) {} try { mig305_(); } catch (e) {} try { migDel3_(); } catch (e) {} /* كل ما يحتاجه المنسوب أو المدير */
       mustStaff();
       const d = a.date ? okDate_(a.date) : today_(), cs = classes_(), pub = {};
