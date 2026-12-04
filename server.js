@@ -196,6 +196,7 @@ function api(action, a) {
     if (action === 'stuPre') return stuPre_(t, a);
     if (action === 'stuLive') return stuLive_(t, a);
     if (action === 'stuProf') return stuProf_(t, a);
+    if (action === 'stuQz') return stuQz_(t, a);
     switch (action) {
       case 'logout':
         logout_(a.tt); logout_(a.ta); return { ok: true };
@@ -645,6 +646,395 @@ function stuLive_(t, a) {
     out.staff = Object.keys(o).map(function (k) { return { id: k, n: sname_(k), r: o[k] }; }).filter(function (x) { return x.n; }); out.reqs = lvReqs_(out.me); }
   return out;
 }
+/* ===================== قيّم نفسك: القدرات والتحصيلي و STEP ===================== */
+var QZB = {
+ tn: [ /* التناظر اللفظي: [الزوج, خيارات (الأول صحيح), الشرح] */
+  ['قلم : كتابة',['مقص : قص','ورقة : شجرة','طالب : مدرسة','باب : غرفة'],'أداة ووظيفتها.'],
+  ['طبيب : مستشفى',['معلم : مدرسة','مريض : دواء','نجار : خشب','سائق : سيارة'],'صاحب مهنة ومكان عمله.'],
+  ['ماء : عطش',['طعام : جوع','نوم : سهر','شمس : حرارة','مطر : غيم'],'الشيء وما يزيله.'],
+  ['أسد : عرين',['طائر : عش','حصان : فارس','سمك : شبكة','نحل : عسل'],'الكائن ومسكنه.'],
+  ['بذرة : شجرة',['طفل : رجل','ورقة : غصن','نهر : بحر','حجر : جبل'],'المرحلة الأولى وما تنمو إليه.'],
+  ['كريم : بخيل',['شجاع : جبان','صادق : أمين','قوي : عظيم','سريع : عاجل'],'علاقة تضاد.'],
+  ['الوزن : الميزان',['الطول : المسطرة','الحرارة : الصيف','السرعة : الطريق','الضوء : الشمس'],'الكمية وأداة قياسها.'],
+  ['سطر : صفحة',['لبنة : جدار','قلم : دفتر','رأس : قبعة','نهر : ماء'],'جزء يتكرر ليكوّن الكل.'],
+  ['صحراء : جفاف',['قطب : برودة','غابة : حطب','بحر : سفينة','جبل : صخر'],'المكان وصفته المناخية الغالبة.'],
+  ['نحل : عسل',['بقرة : حليب','حصان : سرج','دجاجة : قمح','خروف : مرعى'],'الكائن وما ينتجه.'],
+  ['ثلاثة : مثلث',['أربعة : مربع','خمسة : دائرة','ستة : سباعي','اثنان : نقطة'],'عدد الأضلاع والشكل.'],
+  ['خياط : إبرة',['نجار : منشار','طبيب : مريض','شاعر : قصيدة','مزارع : محصول'],'صاحب المهنة وأداته.'],
+  ['مقدمة : خاتمة',['بداية : نهاية','عنوان : كتاب','فصل : باب','شروق : نهار'],'أول الشيء وآخره.'],
+  ['مظلة : مطر',['معطف : برد','نافذة : هواء','قارب : نهر','حذاء : طريق'],'وسيلة وقاية مما يؤذي.'],
+  ['كلمة : حروف',['جملة : كلمات','كتاب : مكتبة','ورقة : شجرة','رقم : حساب'],'الكل والأجزاء التي يتكون منها.'],
+  ['الذهب : المعادن',['الورد : الأزهار','القمح : الخبز','الماء : النهر','الحديد : الصدأ'],'فرد من فئة.'],
+  ['سفينة : ميناء',['طائرة : مطار','سيارة : وقود','قطار : سكة','حافلة : راكب'],'وسيلة نقل ومكان توقفها.'],
+  ['قاضٍ : عدل',['طبيب : شفاء','جندي : سلاح','تاجر : سوق','كاتب : قلم'],'صاحب المهنة والغاية من عمله.'],
+  ['غيمة : مطر',['نار : دخان','ثلج : شتاء','ليل : قمر','بحر : رمل'],'الشيء وما ينتج عنه.'],
+  ['قمر : ليل',['شمس : نهار','نجم : سماء','نور : مصباح','صباح : فجر'],'الجرم ووقت ظهوره.'],
+  ['يد : أصابع',['شجرة : أغصان','رأس : قبعة','قدم : حذاء','عين : دمعة'],'الكل وأجزاؤه المتفرعة منه.'],
+  ['ورقة : شجرة',['ريشة : طائر','كتاب : رف','سمكة : بحر','قلم : حبر'],'جزء من غطاء الكائن الحي.'],
+  ['جائع : أكل',['ظمآن : شرب','متعب : عمل','مريض : طبيب','نائم : حلم'],'الحالة وما يسدّها.'],
+  ['مدرسة : تعليم',['مستشفى : علاج','مكتبة : رفوف','ملعب : جمهور','مطعم : طاهٍ'],'المكان ووظيفته.'],
+  ['سريع : بطيء',['عالٍ : منخفض','كبير : ضخم','جميل : حسن','قديم : عتيق'],'علاقة تضاد.']],
+ km: [ /* إكمال الجمل */
+  ['العلم في الصغر كالنقش على ....',['الحجر','الماء','الرمل','الهواء'],'مثل يدل على ثبات ما يُتعلّم صغيرًا.'],
+  ['لا يُقاس النجاح بعدد المرات التي ....، بل بعدد المرات التي تنهض فيها.',['تسقط فيها','تنجح فيها','تفكر فيها','تبتسم فيها'],'«بل» تدل على المقابلة بين السقوط والنهوض.'],
+  ['القراءة غذاء .... كما أن الطعام غذاء الجسد.',['العقل','القلب','العين','الوقت'],'المقابلة بين غذاء العقل وغذاء الجسد.'],
+  ['من جدّ .... ومن زرع حصد.',['وجد','تعب','نام','سافر'],'مثل مشهور: من اجتهد نال.'],
+  ['كلما ازداد الإنسان علمًا ازداد ....، لأنه يدرك اتساع ما يجهله.',['تواضعًا','غرورًا','كسلًا','خوفًا'],'إدراك اتساع المجهول يورث التواضع.'],
+  ['يُعدّ الماء .... للحياة، فلا يستطيع كائن حي الاستغناء عنه.',['أساسًا','ترفًا','عائقًا','بديلًا'],'عدم الاستغناء يدل على أنه أساس.'],
+  ['الوقت كالسيف إن لم .... قطعك.',['تقطعه','تحمله','تصنعه','تبعه'],'مثل يحث على اغتنام الوقت.'],
+  ['على الرغم من صعوبة الاختبار، فإن الطالب .... بثقة لأنه استعد جيدًا.',['أجاب','تردد','انسحب','غاب'],'الاستعداد الجيد يقود إلى الإجابة بثقة.'],
+  ['الصديق الحقيقي هو من .... في وقت الشدة.',['يقف معك','يبتعد عنك','ينساك','يلومك'],'الصديق يُعرف عند الشدائد.'],
+  ['الإسراف في استهلاك الكهرباء يؤدي إلى .... الموارد.',['استنزاف','تنمية','حماية','زيادة'],'الإسراف يستنزف الموارد.'],
+  ['تتميز المملكة العربية السعودية بموقع .... يربط بين ثلاث قارات.',['استراتيجي','منعزل','صغير','بارد'],'الربط بين القارات يجعل الموقع استراتيجيًا.'],
+  ['لم يكن نجاحه وليد ....، بل ثمرة سنوات من العمل المتواصل.',['الصدفة','الجهد','المثابرة','التخطيط'],'«بل» تقابل بين الصدفة والعمل المتواصل.'],
+  ['الصبر مفتاح ....',['الفرج','الحزن','الكسل','العجلة'],'مثل مشهور.'],
+  ['يجب أن تكون القرارات المهمة .... لا متسرعة.',['مدروسة','عشوائية','سريعة','مؤجلة'],'المقابلة بين الدراسة والتسرع.'],
+  ['كان الجو .... فخرج الناس إلى الحدائق للاستمتاع به.',['معتدلًا','عاصفًا','شديد الحرارة','ممطرًا بغزارة'],'الخروج للاستمتاع يناسب الجو المعتدل.'],
+  ['إذا أردت أن تُطاع فاطلب ....',['المستطاع','المستحيل','الكثير','الصعب'],'مثل: لا تكلّف الناس فوق طاقتهم.'],
+  ['التعاون بين أفراد الفريق .... فرص النجاح.',['يزيد','يقلل','يلغي','يؤخر'],'التعاون يعزز النجاح.'],
+  ['بالرغم من .... الطريق، وصل المسافرون في الموعد المحدد.',['طول','قصر','سهولة','وضوح'],'«بالرغم من» تتطلب أمرًا معاكسًا للوصول في الموعد.'],
+  ['خير الكلام ما قلّ و....',['دلّ','طال','كثر','غمض'],'قول مأثور في البلاغة.'],
+  ['ليس الغنى عن كثرة العرض، ولكن الغنى غنى ....',['النفس','المال','الأهل','الجاه'],'حديث شريف: الغنى الحقيقي غنى النفس.']],
+ kh: [ /* الخطأ السياقي: [الجملة, الكلمات (الأولى هي الخطأ), الصواب] */
+  ['يحرص الطالب المجتهد على إهمال واجباته وتنظيم وقته',['إهمال','المجتهد','تنظيم','وقته'],'إنجاز'],
+  ['تساعد الرياضة المنتظمة على إضعاف الجسم وتحسين المزاج',['إضعاف','الرياضة','المنتظمة','تحسين'],'تقوية'],
+  ['الأمانة صفة ذميمة يحبها الناس ويثقون بصاحبها',['ذميمة','الأمانة','يحبها','يثقون'],'حميدة'],
+  ['أطفأ الطالب المصباح ليتمكن من القراءة بوضوح',['أطفأ','الطالب','القراءة','بوضوح'],'أضاء'],
+  ['يتسبب التلوث في نقاء الهواء وانتشار الأمراض',['نقاء','التلوث','الهواء','انتشار'],'فساد'],
+  ['من علامات الصديق الوفي أنه يخذلك عند الحاجة',['يخذلك','علامات','الوفي','الحاجة'],'ينصرك'],
+  ['قلة النوم تزيد التركيز وتضعف الذاكرة',['تزيد','قلة','النوم','تضعف'],'تقلل'],
+  ['ارتفعت درجة الحرارة فارتدى الناس الملابس الصوفية الثقيلة',['ارتفعت','درجة','الصوفية','الثقيلة'],'انخفضت'],
+  ['يُعرف الجمل بسفينة البحر لقدرته على تحمل العطش',['البحر','الجمل','تحمل','العطش'],'الصحراء'],
+  ['يقرأ المتفوق كثيرًا فيقلّ رصيده من المعرفة',['يقلّ','يقرأ','المتفوق','المعرفة'],'يزداد'],
+  ['السرعة الزائدة سبب رئيس في تقليل الحوادث المرورية',['تقليل','السرعة','الزائدة','الحوادث'],'وقوع'],
+  ['يضيء القمر في النهار بنور يعكسه من الشمس',['النهار','يضيء','يعكسه','الشمس'],'الليل'],
+  ['الادخار عادة سيئة تحمي الأسرة من تقلبات الظروف',['سيئة','الادخار','تحمي','تقلبات'],'حسنة'],
+  ['شعر المتسابق بالحزن الشديد عندما فاز بالمركز الأول',['الحزن','المتسابق','فاز','الأول'],'الفرح'],
+  ['يلجأ الناس إلى الظل هربًا من برودة الشمس في الظهيرة',['برودة','الظل','هربًا','الظهيرة'],'حرارة']],
+ sh: [ /* المفردة الشاذة: [الخيارات (الأولى الشاذة), السبب] */
+  [['جزر','تفاح','برتقال','موز'],'الجزر من الخضار والبقية فواكه.'],
+  [['غزال','أسد','نمر','فهد'],'الغزال ليس من الحيوانات المفترسة.'],
+  [['القاهرة','الرياض','جدة','الدمام'],'القاهرة ليست مدينة سعودية.'],
+  [['دائرة','مثلث','مربع','مستطيل'],'الدائرة ليست مضلعًا.'],
+  [['حزين','سعيد','مسرور','فرح'],'البقية مترادفات تدل على الفرح.'],
+  [['ملعقة','قلم','مسطرة','ممحاة'],'الملعقة ليست من الأدوات المدرسية.'],
+  [['القمر','عطارد','الزهرة','المريخ'],'القمر تابع وليس كوكبًا.'],
+  [['خشب','ذهب','فضة','نحاس'],'الخشب ليس فلزًا.'],
+  [['كتاب','يكتب','يقرأ','يدرس'],'«كتاب» اسم والبقية أفعال.'],
+  [['خفاش','صقر','نسر','حمامة'],'الخفاش من الثدييات والبقية طيور.'],
+  [['رمضان','يناير','فبراير','مارس'],'رمضان شهر هجري والبقية ميلادية.'],
+  [['أكسجين','حديد','ألمنيوم','نحاس'],'الأكسجين لا فلز والبقية فلزات.'],
+  [['المستشفى','الطب','الهندسة','المحاماة'],'المستشفى مكان والبقية مهن.'],
+  [['صحراء','نهر','بحيرة','محيط'],'الصحراء ليست مسطحًا مائيًا.'],
+  [['بخيل','كريم','شجاع','صادق'],'البخل صفة مذمومة والبقية صفات محمودة.']],
+ ai: [ /* استيعاب المقروء: [النص, السؤال, الخيارات, الشرح] */
+  ['النحل كائن اجتماعي يعيش في خلايا منظمة، تتوزع فيها الأدوار بدقة؛ فالملكة تضع البيض، والشغالات تجمع الرحيق وتبني الأقراص وتحرس الخلية، أما الذكور فدورها التلقيح.','من يتولى حراسة الخلية بحسب النص؟',['الشغالات','الملكة','الذكور','جميع النحل'],'نص النص على أن الشغالات تحرس الخلية.'],
+  ['يرى علماء التغذية أن وجبة الإفطار من أهم وجبات اليوم، لأنها تمد الجسم بالطاقة بعد ساعات النوم الطويلة، وتساعد الطلاب على التركيز في الحصص الأولى.','ما سبب أهمية وجبة الإفطار وفق النص؟',['تمد الجسم بالطاقة بعد النوم','تقلل الوزن','تمنع النعاس طوال اليوم','تغني عن الغداء'],'ذكر النص أنها تمد الجسم بالطاقة بعد النوم.'],
+  ['اكتشف العالم ألكسندر فليمنغ البنسلين عام 1928م مصادفةً، عندما لاحظ أن عفنًا نما في طبق مخبري أوقف نمو البكتيريا حوله، فكان ذلك بداية عصر المضادات الحيوية.','ما الذي يدل عليه اكتشاف البنسلين في النص؟',['أن الملاحظة الدقيقة قد تقود إلى اكتشاف عظيم','أن البكتيريا تنمو في العفن','أن العلماء لا يخطئون','أن الاكتشافات لا تحدث مصادفة'],'ملاحظة فليمنغ الدقيقة لما حدث صدفة قادته إلى الاكتشاف.'],
+  ['تغطي الصحارى مساحات واسعة من اليابسة، وعلى الرغم من قسوة ظروفها تعيش فيها كائنات تكيفت مع ندرة الماء، كالجمل الذي يستطيع البقاء أيامًا دون شرب.','ما الفكرة الرئيسة للنص؟',['تكيّف الكائنات مع ظروف الصحراء','مساحة الصحارى في العالم','أنواع الجمال','أسباب ندرة الماء'],'النص يدور حول تكيف الكائنات مع قسوة الصحراء.'],
+  ['القراءة السريعة لا تعني إهمال الفهم، بل تعني تدريب العين على التقاط مجموعات من الكلمات دفعة واحدة، مع التركيز على الأفكار الرئيسة دون الوقوف عند كل كلمة.','يُفهم من النص أن القراءة السريعة:',['تجمع بين السرعة والفهم','تقوم على تخطي الأفكار المهمة','تناسب الكتب السهلة فقط','تعتمد على قراءة كل كلمة بتمعن'],'«لا تعني إهمال الفهم» مع التركيز على الأفكار.'],
+  ['تعد الشعاب المرجانية من أغنى البيئات البحرية بالتنوع الحيوي، لكنها مهددة بارتفاع حرارة المياه والتلوث، مما دفع دولًا كثيرة إلى إنشاء محميات بحرية لحمايتها.','لماذا أنشأت الدول محميات بحرية؟',['لحماية الشعاب المرجانية من المخاطر','لزيادة حرارة المياه','لتسهيل الصيد','لدراسة التلوث فقط'],'«لحمايتها» من الحرارة والتلوث.'],
+  ['لم يعد التعلم مقتصرًا على قاعات الدراسة؛ فالمنصات الرقمية أتاحت للطالب أن يتعلم في أي وقت ومن أي مكان، غير أن ذلك يتطلب منه قدرًا كبيرًا من الانضباط الذاتي.','ما الشرط الذي يذكره النص لنجاح التعلم الرقمي؟',['الانضباط الذاتي','وجود معلم دائمًا','الحضور إلى المدرسة','امتلاك حاسب حديث'],'«يتطلب منه قدرًا كبيرًا من الانضباط الذاتي».'],
+  ['سُمّي الجمل سفينة الصحراء لقدرته على قطع المسافات الطويلة في الرمال حاملًا الأثقال، كما تفعل السفينة في البحر.','ما وجه الشبه بين الجمل والسفينة؟',['نقل الأثقال لمسافات طويلة','السرعة العالية','العيش في الماء','الحجم الكبير'],'كلاهما يقطع مسافات طويلة حاملًا الأثقال.'],
+  ['عندما تتعب العضلات من التمرين تتكون فيها تمزقات دقيقة، ثم يعيد الجسم بناءها أثناء الراحة أقوى مما كانت؛ لذا فإن الراحة جزء أساسي من برنامج التدريب.','يُستنتج من النص أن:',['العضلات تقوى خلال فترة الراحة','الراحة تضعف العضلات','التمرين المستمر دون راحة أفضل','التمزقات تضر العضلات دائمًا'],'الجسم يعيد بناء العضلات أثناء الراحة أقوى.'],
+  ['ابتكر العرب قديمًا أنظمة ري متقنة مثل الأفلاج، وهي قنوات تنقل المياه الجوفية إلى المزارع بالجاذبية دون الحاجة إلى مضخات.','ما الميزة التي يبرزها النص في الأفلاج؟',['نقل الماء دون مضخات','تخزين مياه الأمطار','تحلية مياه البحر','حفر الآبار العميقة'],'«بالجاذبية دون الحاجة إلى مضخات».']],
+ ch: [ /* كيمياء: [السؤال, الخيارات (الأول صحيح), الشرح] */
+  ['العدد الذري لعنصر الكربون هو:',['6','12','8','14'],'العدد الذري = عدد البروتونات = 6؛ أما 12 فهو العدد الكتلي.'],
+  ['نوع الرابطة في كلوريد الصوديوم NaCl:',['أيونية','تساهمية','فلزية','هيدروجينية'],'انتقال إلكترون من فلز (Na) إلى لافلز (Cl).'],
+  ['الرقم الهيدروجيني pH لمحلول متعادل عند 25°C:',['7','0','14','1'],'المحلول المتعادل pH = 7.'],
+  ['الغاز الناتج من تفاعل الخارصين مع حمض الهيدروكلوريك:',['الهيدروجين','الأكسجين','ثاني أكسيد الكربون','النيتروجين'],'Zn + 2HCl → ZnCl₂ + H₂'],
+  ['عدد مولات 36 g من الماء (الكتلة المولية 18 g/mol):',['2','1','0.5','18'],'n = 36 ÷ 18 = 2 mol'],
+  ['قيمة عدد أفوجادرو تقريبًا:',['6.02 × 10²³','3 × 10⁸','9.8','1.6 × 10⁻¹⁹'],'عدد الجسيمات في المول الواحد.'],
+  ['العنصر الأعلى في السالبية الكهربائية:',['الفلور','الأكسجين','الصوديوم','الكلور'],'الفلور أعلى العناصر سالبية كهربائية.'],
+  ['الصيغة الكيميائية للميثان:',['CH₄','C₂H₆','CO₂','CH₃OH'],'أبسط الألكانات: ذرة كربون وأربع ذرات هيدروجين.'],
+  ['التفاعل الذي يطلق حرارة إلى المحيط يسمى:',['طاردًا للحرارة','ماصًا للحرارة','تفاعل تعادل','تفاعل ترسيب'],'التفاعل الطارد يطلق طاقة حرارية.'],
+  ['الإلكترونات الموجودة في المستوى الخارجي للذرة تسمى:',['إلكترونات التكافؤ','النيوترونات','النظائر','الأيونات'],'هي المسؤولة عن تكوين الروابط.'],
+  ['تختلف نظائر العنصر الواحد في عدد:',['النيوترونات','البروتونات','الإلكترونات في الذرة المتعادلة','العدد الذري'],'النظائر لها العدد الذري نفسه وتختلف في النيوترونات.'],
+  ['الرقم الهيدروجيني للمحلول الحمضي:',['أقل من 7','يساوي 7','أكبر من 7','يساوي 14'],'الأحماض pH < 7.'],
+  ['أي مما يلي غاز نبيل؟',['الأرجون','الكلور','النيتروجين','الهيدروجين'],'الأرجون من عناصر المجموعة 18.'],
+  ['حالة المادة التي لها حجم ثابت وشكل غير ثابت:',['السائلة','الصلبة','الغازية','البلازما'],'السائل يأخذ شكل الإناء ويحافظ على حجمه.'],
+  ['وفق قانون بويل عند ثبات درجة الحرارة، إذا تضاعف ضغط غاز فإن حجمه:',['يقل إلى النصف','يتضاعف','لا يتغير','يزيد أربع مرات'],'P₁V₁ = P₂V₂ → علاقة عكسية.'],
+  ['المجموعة الوظيفية في الكحولات:',['-OH','-COOH','-CHO','-NH₂'],'مجموعة الهيدروكسيل.'],
+  ['عدد الإلكترونات في أيون الصوديوم Na⁺ (العدد الذري 11):',['10','11','12','9'],'فقدت الذرة إلكترونًا واحدًا: 11 − 1 = 10'],
+  ['المادة التي تزيد سرعة التفاعل دون أن تُستهلك:',['العامل المحفّز','المادة المتفاعلة','الناتج','المذيب'],'المحفز يخفض طاقة التنشيط.'],
+  ['الكتلة المولية لـ CO₂ (C = 12، O = 16):',['44 g/mol','28 g/mol','32 g/mol','40 g/mol'],'12 + 2×16 = 44'],
+  ['التفاعل: حمض + قاعدة ← ملح + ماء يسمى:',['تعادلًا','احتراقًا','تحللًا','إحلالًا بسيطًا'],'تفاعل التعادل.'],
+  ['الأكسدة تعني:',['فقد إلكترونات','كسب إلكترونات','كسب بروتونات','فقد نيوترونات'],'الأكسدة فقد، والاختزال كسب.'],
+  ['أي الجزيئات التالية قطبي؟',['H₂O','CO₂','CH₄','O₂'],'الماء منحني الشكل فتختلف الشحنات على طرفيه.'],
+  ['التركيز المولاري لمحلول يحوي 2 mol من المذاب في 4 L من المحلول:',['0.5 M','2 M','8 M','0.25 M'],'M = n ÷ V = 2 ÷ 4 = 0.5'],
+  ['الهيدروكربون الذي يحتوي رابطة ثنائية بين ذرتي كربون:',['الألكين','الألكان','الألكاين','الكحول'],'الألكينات تحوي رابطة C=C.'],
+  ['تُرتَّب العناصر في الجدول الدوري الحديث حسب:',['العدد الذري','الكتلة الذرية','عدد النيوترونات','الكثافة'],'ترتيب موزلي حسب العدد الذري.']],
+ bi: [ /* أحياء */
+  ['العضية المسؤولة عن إنتاج معظم طاقة الخلية:',['الميتوكوندريا','الرايبوسوم','جهاز جولجي','الفجوة'],'موقع التنفس الخلوي الهوائي.'],
+  ['تحدث عملية البناء الضوئي في:',['البلاستيدات الخضراء','الميتوكوندريا','النواة','الرايبوسوم'],'تحتوي الكلوروفيل.'],
+  ['عدد الكروموسومات في الخلية الجسمية للإنسان:',['46','23','44','48'],'23 زوجًا = 46 كروموسومًا.'],
+  ['نوع الانقسام الذي ينتج الأمشاج:',['الانقسام المنصّف','الانقسام المتساوي','الانشطار الثنائي','التبرعم'],'يختزل عدد الكروموسومات إلى النصف.'],
+  ['وحدة بناء البروتينات:',['الأحماض الأمينية','السكريات الأحادية','الأحماض الدهنية','النيوكليوتيدات'],'ترتبط بروابط ببتيدية.'],
+  ['القاعدة النيتروجينية الموجودة في RNA ولا توجد في DNA:',['اليوراسيل','الثايمين','الأدينين','الجوانين'],'يحل اليوراسيل محل الثايمين في RNA.'],
+  ['خلايا الدم المسؤولة عن نقل الأكسجين:',['الخلايا الحمراء','الخلايا البيضاء','الصفائح الدموية','البلازما'],'تحتوي الهيموجلوبين.'],
+  ['الإنزيم الذي يبدأ هضم النشا في الفم:',['الأميليز','الببسين','الليبيز','التربسين'],'يفرز في اللعاب.'],
+  ['العضو المسؤول عن تنقية الدم وتكوين البول:',['الكلية','الكبد','الرئة','الطحال'],'وحدتها الوظيفية النفرون.'],
+  ['عند تلقيح نباتين نقيين لصفتين متضادتين تظهر في الجيل الأول الصفة:',['السائدة','المتنحية','الوسطية دائمًا','الأحدث'],'قانون مندل الأول.'],
+  ['نسبة الطرز المظهرية الناتجة من تلقيح Aa × Aa (سيادة تامة):',['3 : 1','1 : 1','1 : 2 : 1','9 : 3 : 3 : 1'],'AA + 2Aa تظهر السائدة، و aa تظهر المتنحية.'],
+  ['المستهلك الأولي في السلسلة الغذائية هو:',['آكل الأعشاب','النبات','آكل اللحوم','المحلل'],'يتغذى مباشرة على المنتجات.'],
+  ['نواتج التنفس الخلوي الهوائي:',['ثاني أكسيد الكربون وماء وطاقة','أكسجين وجلوكوز','حمض اللاكتيك فقط','نيتروجين وماء'],'C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O + طاقة'],
+  ['جزء الدماغ المسؤول عن التوازن وتنسيق الحركة:',['المخيخ','المخ','النخاع المستطيل','الوطاء'],'المخيخ مركز التوازن.'],
+  ['الهرمون الذي يخفض مستوى السكر في الدم:',['الأنسولين','الجلوكاجون','الأدرينالين','الثيروكسين'],'يفرزه البنكرياس.'],
+  ['من أمثلة الكائنات بدائية النوى:',['البكتيريا','الفطريات','الطلائعيات','النباتات'],'لا تحتوي نواة محاطة بغشاء.'],
+  ['النسيج الذي ينقل الماء والأملاح في النبات:',['الخشب','اللحاء','البشرة','الكامبيوم'],'اللحاء ينقل الغذاء.'],
+  ['موقع تبادل الغازات في الرئتين:',['الحويصلات الهوائية','القصبة الهوائية','الحنجرة','البلعوم'],'جدرانها رقيقة ومحاطة بالشعيرات.'],
+  ['المناعة الناتجة عن التطعيم تسمى:',['مناعة مكتسبة نشطة','مناعة سلبية طبيعية','مناعة سلبية صناعية','مناعة فطرية'],'الجسم ينتج الأجسام المضادة بنفسه.'],
+  ['عدد حجرات قلب الإنسان:',['4','2','3','5'],'أذينان وبطينان.'],
+  ['وحدة التصنيف الأساسية:',['النوع','الجنس','الفصيلة','الرتبة'],'أفراده يتزاوجون وينجبون أفرادًا خصبة.'],
+  ['التركيب الذي ينظم دخول المواد إلى الخلية وخروجها:',['الغشاء البلازمي','الجدار الخلوي','السيتوبلازم','النواة'],'غشاء اختياري النفاذية.'],
+  ['ناتج تضاعف جزيء DNA واحد:',['جزيئان متطابقان','جزيء RNA','بروتين','أربعة جزيئات مختلفة'],'تضاعف شبه محافظ.'],
+  ['تتكاثر الفيروسات:',['داخل الخلايا الحية فقط','بالانشطار الثنائي','بالتبرعم','بالأبواغ'],'تحتاج إلى خلية عائل.'],
+  ['أي مما يلي عامل غير حيوي في النظام البيئي؟',['درجة الحرارة','البكتيريا','النباتات','الحيوانات'],'العوامل غير الحيوية: حرارة، ماء، ضوء، تربة.']],
+ ph: [ /* فيزياء مفاهيم */
+  ['وحدة قياس القوة في النظام الدولي:',['نيوتن','جول','واط','باسكال'],'N = kg·m/s²'],
+  ['وحدة قياس الشغل:',['جول','نيوتن','واط','أمبير'],'الشغل = القوة × الإزاحة.'],
+  ['تسارع الجاذبية الأرضية تقريبًا:',['9.8 m/s²','3 × 10⁸ m/s²','1.6 m/s²','98 m/s²'],'قيمته قرب سطح الأرض ≈ 9.8'],
+  ['يُعرف قانون نيوتن الأول بقانون:',['القصور الذاتي','الفعل ورد الفعل','الجذب العام','حفظ الطاقة'],'الجسم يحافظ على حالته ما لم تؤثر فيه قوة.'],
+  ['سرعة الضوء في الفراغ تقريبًا:',['3 × 10⁸ m/s','3 × 10⁵ m/s','340 m/s','9.8 m/s'],'340 m/s تقريبًا سرعة الصوت في الهواء.'],
+  ['وحدة قياس المقاومة الكهربائية:',['أوم','أمبير','فولت','واط'],'R = V ÷ I'],
+  ['أي مما يلي كمية متجهة؟',['السرعة المتجهة','الكتلة','الزمن','الطاقة'],'لها مقدار واتجاه.'],
+  ['ينكسر الضوء عند انتقاله بين وسطين بسبب:',['تغير سرعته','انعكاسه','امتصاصه','ثبات سرعته'],'تختلف سرعة الضوء باختلاف الوسط.'],
+  ['لا ينتقل الصوت في:',['الفراغ','الماء','الحديد','الهواء'],'الصوت موجة ميكانيكية تحتاج وسطًا.'],
+  ['عند سقوط جسم سقوطًا حرًا تتحول طاقته من:',['وضع إلى حركة','حركة إلى وضع','حرارية إلى كيميائية','كهربائية إلى ضوئية'],'تنقص طاقة الوضع وتزداد الحركية.'],
+  ['العدسة التي تجمع الأشعة الضوئية:',['المحدبة','المقعرة','المستوية','المرآة المحدبة'],'العدسة المحدبة لامة.'],
+  ['وحدة قياس القدرة:',['واط','جول','نيوتن','فولت'],'القدرة = الشغل ÷ الزمن.'],
+  ['الشحنات الكهربائية المتشابهة:',['تتنافر','تتجاذب','لا تتأثر','تتعادل'],'المتشابهة تتنافر والمختلفة تتجاذب.'],
+  ['كمية الحركة (الزخم) تساوي:',['الكتلة × السرعة','القوة × مربع الزمن','الكتلة × التسارع','الشغل ÷ الزمن'],'p = m v'],
+  ['المقاومة المكافئة لمقاومتين موصلتين على التوالي:',['تساوي مجموعهما','أقل من أصغرهما','حاصل ضربهما','الفرق بينهما'],'R = R₁ + R₂']],
+ gr: [ /* STEP Grammar: [sentence, options(first correct), explanation] */
+  ['She ___ to school every day.',['goes','go','going','gone'],'Present simple with he/she/it adds -s.'],
+  ['If I ___ more time, I would travel the world.',['had','have','will have','having'],'Second conditional: If + past simple, would + verb.'],
+  ['They have lived here ___ 2015.',['since','for','from','at'],'"since" + a point in time.'],
+  ['This is the ___ book I have ever read.',['most interesting','more interesting','interesting','interestingest'],'Superlative of long adjectives: the most + adjective.'],
+  ['The letter ___ by the manager yesterday.',['was signed','signed','is signing','has sign'],'Passive voice in the past: was/were + past participle.'],
+  ['He is good ___ mathematics.',['at','in','on','for'],'"good at" something.'],
+  ['I look forward to ___ you.',['seeing','see','saw','be seen'],'"look forward to" is followed by -ing.'],
+  ['Neither the students nor the teacher ___ ready.',['was','were','are','be'],'With neither…nor the verb agrees with the nearer subject (teacher).'],
+  ['By the time we arrived, the movie ___.',['had started','has started','starts','will start'],'Past perfect for an action before another past action.'],
+  ['She asked me where ___.',['I lived','did I live','do I live','I do live'],'Reported questions use statement word order.'],
+  ['You ___ wear a seatbelt; it is the law.',['must','might','may','could'],'"must" expresses obligation.'],
+  ['There isn\'t ___ milk left.',['much','many','a few','few'],'"much" with uncountable nouns in negatives.'],
+  ['He speaks English ___ than his brother.',['better','good','best','more good'],'Comparative of "well/good" is "better".'],
+  ['The man ___ car was stolen called the police.',['whose','who','which','whom'],'"whose" shows possession.'],
+  ['I ___ my homework when the phone rang.',['was doing','did','have done','do'],'Past continuous for an action interrupted by another.'],
+  ['___ it was raining, they played football.',['Although','Because','So','Despite'],'"Although" + clause shows contrast ("Despite" needs a noun).'],
+  ['She has ___ finished her project.',['already','yet','ever','still'],'"already" in affirmative present perfect sentences.'],
+  ['We need ___ information about the course.',['more','many','a','few'],'"information" is uncountable.'],
+  ['If it rains tomorrow, we ___ at home.',['will stay','stayed','would stayed','stay will'],'First conditional: If + present, will + verb.'],
+  ['The children enjoyed ___ at the party.',['themselves','them','their','they'],'Reflexive pronoun after "enjoy".'],
+  ['He suggested ___ a taxi.',['taking','to take','take','took'],'"suggest" is followed by -ing.'],
+  ['This bridge ___ in 1990.',['was built','built','has built','is building'],'Passive past simple.'],
+  ['I wish I ___ taller.',['were','am','will be','being'],'"wish" + past subjunctive "were".'],
+  ['She is interested ___ learning languages.',['in','on','at','for'],'"interested in".'],
+  ['Each of the players ___ a uniform.',['has','have','are having','were'],'"Each" takes a singular verb.'],
+  ['The more you practice, ___ you become.',['the better','better','the best','more better'],'"The more…, the + comparative…".'],
+  ['He drove ___ to avoid an accident.',['carefully','careful','care','carefulness'],'An adverb describes the verb "drove".'],
+  ['Not only ___ late, but he also forgot his books.',['was he','he was','he is','is he was'],'Inversion after "Not only" at the start.'],
+  ['The meeting has been put ___ until next week.',['off','on','up','in'],'"put off" = postpone.'],
+  ['She would have passed if she ___ harder.',['had studied','studied','has studied','would study'],'Third conditional: if + past perfect.'],
+  ['Ahmed, ___ is my neighbor, is a doctor.',['who','which','whose','what'],'"who" for people in a relative clause.'],
+  ['We have ___ homework today.',['a lot of','many','a few','several'],'"homework" is uncountable.'],
+  ['It\'s time we ___ home.',['went','go','going','gone'],'"It\'s time + subject + past simple".'],
+  ['They made him ___ the report again.',['write','to write','writing','written'],'"make someone do" without "to".'],
+  ['The weather was ___ cold that we stayed inside.',['so','such','too','very'],'"so + adjective + that".'],
+  ['How long ___ you been studying English?',['have','did','are','do'],'Present perfect continuous: have been + -ing.'],
+  ['The museum is worth ___.',['visiting','visit','to visit','visited'],'"worth" is followed by -ing.'],
+  ['She can\'t come to the party, ___?',['can she','can\'t she','does she','is she'],'Negative sentence → positive question tag.'],
+  ['Either you or your brother ___ to attend.',['has','have','are','were'],'The verb agrees with the nearer subject (brother).'],
+  ['I ___ in Jeddah for five years before moving to Riyadh.',['had lived','have lived','live','am living'],'Past perfect for a period before a past event.']],
+ vo: [ /* STEP Vocabulary */
+  ['"The instructions were very clear." The word "clear" means:',['easy to understand','dirty','expensive','quick'],'clear = easy to understand.'],
+  ['Choose the synonym of "rapid":',['fast','slow','heavy','quiet'],'rapid = fast.'],
+  ['Choose the opposite of "ancient":',['modern','old','historic','broken'],'ancient = very old; opposite = modern.'],
+  ['"She was reluctant to leave." The word "reluctant" means:',['unwilling','eager','happy','quick'],'reluctant = not willing.'],
+  ['"The company will expand next year." "expand" means:',['grow larger','close','move','sell'],'expand = become bigger.'],
+  ['Choose the synonym of "essential":',['necessary','optional','rare','simple'],'essential = necessary.'],
+  ['Choose the opposite of "generous":',['selfish','kind','rich','polite'],'generous = giving; opposite = selfish.'],
+  ['"He made an accurate prediction." "accurate" means:',['correct','wrong','late','funny'],'accurate = exact, correct.'],
+  ['"The test was challenging." "challenging" means:',['difficult','boring','short','easy'],'challenging = hard.'],
+  ['Choose the synonym of "obtain":',['get','lose','give','break'],'obtain = get.'],
+  ['"The results were significant." "significant" means:',['important','small','unknown','false'],'significant = important.'],
+  ['Choose the opposite of "permanent":',['temporary','constant','fixed','stable'],'permanent = lasting; opposite = temporary.'],
+  ['"Please indicate your answer." "indicate" means:',['show','hide','change','forget'],'indicate = show.'],
+  ['"She is fluent in three languages." "fluent" means:',['able to speak easily','learning slowly','unable to speak','afraid'],'fluent = speaks smoothly and easily.'],
+  ['Choose the synonym of "assist":',['help','stop','ask','follow'],'assist = help.'],
+  ['"The museum displays ancient artifacts." "artifacts" are:',['objects made by people','animals','plants','buildings'],'artifacts = man-made objects of historical interest.'],
+  ['Choose the opposite of "increase":',['decrease','raise','grow','add'],'increase ↔ decrease.'],
+  ['"He was exhausted after the race." "exhausted" means:',['very tired','very happy','hungry','angry'],'exhausted = extremely tired.'],
+  ['"The city is famous for its diverse culture." "diverse" means:',['varied','similar','small','new'],'diverse = including many different types.'],
+  ['Choose the synonym of "purchase":',['buy','sell','borrow','return'],'purchase = buy.'],
+  ['"We had a brief meeting." "brief" means:',['short','long','important','late'],'brief = short.'],
+  ['Choose the opposite of "accept":',['refuse','receive','agree','take'],'accept ↔ refuse.'],
+  ['"The scientist conducted an experiment." "conducted" means:',['carried out','stopped','wrote','bought'],'conduct = carry out.'],
+  ['"Water is scarce in the desert." "scarce" means:',['limited','plentiful','cold','clean'],'scarce = not enough, limited.'],
+  ['Choose the synonym of "frequently":',['often','rarely','never','quickly'],'frequently = often.']],
+ rd: [ /* STEP Reading: [passage, question, options, explanation] */
+  ['Ali wakes up at 5:30 every morning. He prays, has a light breakfast, and walks to school, which is only ten minutes away. He likes arriving early to review his notes.','Why does Ali arrive early?',['To review his notes','To play football','To meet the principal','Because the bus is early'],'"He likes arriving early to review his notes."'],
+  ['Camels can survive for long periods without water. They store fat, not water, in their humps. This fat can be broken down for energy when food is scarce.','What do camels store in their humps?',['fat','water','milk','air'],'"They store fat, not water, in their humps."'],
+  ['Libraries today are not only places to borrow books. Many offer free internet, study rooms, and workshops for students and families.','What is the main idea?',['Libraries offer many services','Libraries are closing','Books are expensive','The internet is dangerous'],'The text lists services beyond borrowing books.'],
+  ['Sara wanted to improve her English, so she started watching short videos with English subtitles and writing five new words in her notebook every day. After three months, she noticed a big difference.','What helped Sara improve?',['Daily practice with videos and new words','Traveling abroad','Taking a private course','Reading novels only'],'She practiced every day with videos and new words.'],
+  ['The Red Sea is home to many species of fish, many of which live near its coral reefs. Divers from around the world visit to see its colorful marine life.','Why do divers visit the Red Sea?',['To see its marine life','To fish commercially','To build reefs','To study deserts'],'"to see its colorful marine life."'],
+  ['Regular exercise strengthens the heart, improves sleep, and reduces stress. Experts recommend at least 30 minutes of activity on most days of the week.','How much exercise do experts recommend?',['At least 30 minutes on most days','Two hours daily','Once a month','Only on weekends'],'"at least 30 minutes … most days of the week."'],
+  ['Before the invention of the printing press, books were copied by hand. This made them rare and expensive, so only a few people could own them.','Why were books rare before the printing press?',['They were copied by hand','People did not read','Paper was banned','Libraries kept them'],'Copying by hand made them rare.'],
+  ['Many students feel nervous before exams. Getting enough sleep, eating well, and reviewing a little each day can reduce this anxiety.','The word "anxiety" is closest in meaning to:',['worry','happiness','energy','intelligence'],'anxiety = nervous worry.'],
+  ['The new bus service runs every fifteen minutes from 6 a.m. to 10 p.m. Students can ride for half price if they show their school ID.','Who can ride for half price?',['Students with a school ID','Everyone after 10 p.m.','Teachers only','Children under five'],'"Students … if they show their school ID."'],
+  ['Recycling paper reduces the number of trees that are cut down and saves the water and energy used in making new paper.','According to the text, recycling paper:',['saves trees, water, and energy','increases pollution','makes paper more expensive','uses more water'],'The text lists trees, water and energy.'],
+  ['Omar planned to visit his grandparents on Friday, but heavy rain closed the main road. He called them and promised to come the following week.','What happened to Omar\'s plan?',['He postponed his visit','He visited on Friday','His grandparents visited him','He canceled it forever'],'He promised to come the following week.'],
+  ['Bees play an important role in agriculture. While collecting nectar, they carry pollen from flower to flower, helping plants produce fruits and seeds.','How do bees help plants?',['By carrying pollen','By eating leaves','By making soil','By drinking water'],'They carry pollen between flowers.'],
+  ['Smartphones make communication easy, but using them late at night can affect sleep because their light keeps the brain alert.','Why can phones affect sleep?',['Their light keeps the brain alert','They are too heavy','They are expensive','They have no apps'],'"their light keeps the brain alert."'],
+  ['The school announced that the science fair will be held on March 10. Students must register their projects with their teachers by March 1.','What is the deadline for registration?',['March 1','March 10','February 10','March 11'],'"register … by March 1."'],
+  ['Dates are rich in natural sugars, fiber, and minerals such as potassium. That is why many people eat them to regain energy quickly.','Why do people eat dates to regain energy?',['They contain natural sugars','They are salty','They are cold','They contain no minerals'],'Natural sugars give quick energy.']],
+ ls: [ /* STEP Listening: [script, question, options, explanation] */
+  ['Woman: Excuse me, what time does the library close today? Man: Usually at eight, but today it closes early, at five, because of maintenance.','When does the library close today?',['At 5:00','At 8:00','At 6:00','At 9:00'],'"today it closes early, at five".'],
+  ['Man: I would like a large coffee, please. Woman: Sure. That is twelve riyals. Man: Here you are, fifteen. Woman: Thank you, here is your change.','How much change does the man get?',['3 riyals','12 riyals','15 riyals','5 riyals'],'15 − 12 = 3'],
+  ['Announcement: The flight to Riyadh has been delayed by forty-five minutes. Passengers should go to gate twelve.','Which gate should passengers go to?',['Gate 12','Gate 45','Gate 2','Gate 20'],'"go to gate twelve". 45 is the delay in minutes.'],
+  ['Teacher: Do not forget, your project is due next Tuesday, not Monday, because Monday is a holiday.','When is the project due?',['Tuesday','Monday','Wednesday','Sunday'],'"due next Tuesday, not Monday".'],
+  ['Student: I studied for three hours yesterday, but I still do not understand chapter four. Friend: Why don\'t you ask the teacher after class?','What does the friend suggest?',['Asking the teacher','Studying more hours','Skipping chapter four','Reading chapter five'],'"ask the teacher after class".'],
+  ['Man: Is the pharmacy near here? Woman: Yes, go straight, turn left at the bank, and it is next to the bakery.','Where is the pharmacy?',['Next to the bakery','Inside the bank','Opposite the school','Behind the mosque'],'"it is next to the bakery".'],
+  ['Weather report: Tomorrow will be sunny in the morning, with strong winds and dust in the afternoon. Temperatures will reach thirty-eight degrees.','What will the weather be like in the afternoon?',['Windy and dusty','Rainy','Snowy','Cloudy and cool'],'"strong winds and dust in the afternoon".'],
+  ['Woman: Did you buy the blue shirt? Man: No, it was too small, so I bought the white one instead.','Why didn\'t he buy the blue shirt?',['It was too small','It was expensive','He did not like the color','It was sold out'],'"it was too small".'],
+  ['Coach: Practice starts at four, so please be here fifteen minutes early to warm up.','What time should players arrive?',['3:45','4:00','4:15','3:30'],'15 minutes before 4:00 = 3:45'],
+  ['Man: How long have you been learning English? Woman: About two years. I started when I joined university.','When did the woman start learning English?',['When she joined university','In primary school','Last month','Five years ago'],'"I started when I joined university".'],
+  ['Receptionist: The doctor is busy now. Can you come back at half past ten?','What time should the patient come back?',['10:30','10:00','11:30','9:30'],'"half past ten" = 10:30'],
+  ['Student: Can I borrow your notes? Friend: Sure, but I need them back before Thursday\'s exam.','When does the friend need the notes back?',['Before Thursday','After the exam','On Friday','Next week'],'"before Thursday\'s exam".'],
+  ['Man: The train ticket costs eighty riyals, but students get a twenty-five percent discount.','How much does a student pay?',['60 riyals','80 riyals','55 riyals','20 riyals'],'25% of 80 = 20 → 80 − 20 = 60'],
+  ['Woman: I can\'t come to the meeting because my car broke down. Could you send me the notes?','Why can\'t the woman attend?',['Her car broke down','She is sick','She is traveling','She forgot'],'"my car broke down".'],
+  ['Guide: The museum has three floors. Ancient history is on the first floor, science on the second, and art on the top floor.','Where is the art section?',['On the top floor','On the first floor','On the second floor','In the basement'],'"art on the top floor".'],
+  ['Man: I usually go to the gym three times a week, but this week I only went once because of exams.','How many times did he go to the gym this week?',['Once','Three times','Twice','Never'],'"this week I only went once".'],
+  ['Woman: Let\'s meet in front of the main entrance at seven. Man: Seven is too early. How about seven thirty? Woman: Fine.','What time will they meet?',['7:30','7:00','8:00','6:30'],'They agreed on seven thirty.'],
+  ['Announcement: The school will be closed on Sunday for the national holiday. Classes will resume on Monday.','When will classes resume?',['Monday','Sunday','Tuesday','Saturday'],'"Classes will resume on Monday".'],
+  ['Man: Which do you prefer, tea or coffee? Woman: Coffee in the morning, but tea in the evening.','What does the woman drink in the evening?',['Tea','Coffee','Juice','Water'],'"tea in the evening".'],
+  ['Teacher: Read pages twenty to thirty-five and answer the questions on page thirty-six.','Which page are the questions on?',['Page 36','Page 20','Page 35','Page 30'],'"questions on page thirty-six".'],
+  ['Woman: My brother is taller than me, but my sister is the tallest in our family.','Who is the tallest?',['Her sister','Her brother','The woman','Her father'],'"my sister is the tallest".'],
+  ['Man: I\'m sorry, I\'m going to be late. There is heavy traffic on the highway.','Why will the man be late?',['Heavy traffic','He overslept','His car broke down','He missed the bus'],'"heavy traffic on the highway".'],
+  ['Librarian: You can borrow up to four books for two weeks.','How long can books be borrowed?',['Two weeks','Four weeks','One week','Four days'],'"for two weeks". Four is the number of books.'],
+  ['Woman: I bought three notebooks for five riyals each and a pen for two riyals.','How much did she spend?',['17 riyals','15 riyals','10 riyals','7 riyals'],'3 × 5 + 2 = 17'],
+  ['Man: The restaurant is closed on Fridays until one in the afternoon.','When does the restaurant open on Fridays?',['At 1 p.m.','In the early morning','It is closed all day','At 11 a.m.'],'"closed … until one in the afternoon".'],
+  ['Student: I failed the first quiz, but after studying with a group, I got ninety percent on the second one.','What helped the student improve?',['Studying with a group','A private tutor','Sleeping more','Changing schools'],'"after studying with a group".'],
+  ['Woman: The hotel is fifteen minutes by taxi or forty minutes on foot.','How long does it take to walk to the hotel?',['40 minutes','15 minutes','25 minutes','55 minutes'],'"forty minutes on foot".'],
+  ['Man: I would like to book a table for four people at eight o\'clock tonight.','How many people is the table for?',['Four','Eight','Two','Six'],'"a table for four people". Eight is the time.'],
+  ['Teacher: Please turn off your phones and put them in your bags before the test begins.','What should students do before the test?',['Turn off their phones','Charge their phones','Call their parents','Bring extra phones'],'"turn off your phones".'],
+  ['Woman: I have lost my keys. I had them in the car, so maybe they fell under the seat.','Where does she think the keys are?',['Under the car seat','At home','In her bag','At the office'],'"maybe they fell under the seat".']]
+};
+function qzRng_(seed) { let h = 1779033703 ^ seed.length; for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
+  return function () { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
+function qzPick_(r, arr) { return arr[Math.floor(r() * arr.length)]; }
+function qzInt_(r, a, b) { return a + Math.floor(r() * (b - a + 1)); }
+function qzShuf_(r, arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function qzMk_(r, q, opts, ex, extra) { /* opts[0] صحيح → خلط حتمي */ const idx = qzShuf_(r, [0, 1, 2, 3]); const o = idx.map(function (i) { return String(opts[i]); }); return Object.assign({ q: q, o: o, a: idx.indexOf(0), ex: ex }, extra || {}); }
+function qzUniq_(c, ds) { const out = [c], seen = {}; seen[String(c)] = 1; ds.forEach(function (d) { if (out.length < 4 && !seen[String(d)]) { seen[String(d)] = 1; out.push(d); } }); let k = 1; while (out.length < 4) { const v = (typeof c === 'number' ? c + k * 3 : c + k); if (!seen[String(v)]) { seen[String(v)] = 1; out.push(v); } k++; } return out; }
+var QZ_CMP = ['القيمة الأولى أكبر', 'القيمة الثانية أكبر', 'القيمتان متساويتان', 'المعطيات غير كافية'];
+var QZ_GEN = { /* القسم الكمي */
+  pct: function (r) { const b = qzPick_(r, [40, 50, 80, 120, 200, 250, 400]), p = qzPick_(r, [10, 20, 25, 30, 40, 50]), n = b * (100 + p) / 100;
+    return qzMk_(r, 'ارتفع سعر سلعة من ' + b + ' ريالًا إلى ' + n + ' ريالًا. ما نسبة الزيادة؟', qzUniq_(p + '%', [(p + 5) + '%', (n - b) + '%', Math.round((n - b) / n * 100) + '%', (p * 2) + '%']), 'الزيادة = ' + (n - b) + '، ونسبتها = ' + (n - b) + ' ÷ ' + b + ' × 100 = ' + p + '% (نقسم على السعر الأصلي).'); },
+  avg: function (r) { let m, x; do { m = qzInt_(r, 6, 30); x = qzInt_(r, 5, 60); } while ((4 * m + x) % 5); const v = (4 * m + x) / 5;
+    return qzMk_(r, 'متوسط أربعة أعداد يساوي ' + m + '. إذا أُضيف إليها العدد ' + x + '، فما المتوسط الجديد؟', qzUniq_(v, [Math.round((m + x) / 2), v + 1, v - 2, m]), 'المجموع = 4 × ' + m + ' = ' + (4 * m) + '، والمجموع الجديد = ' + (4 * m + x) + '، والمتوسط = ' + (4 * m + x) + ' ÷ 5 = ' + v + '.'); },
+  ratio: function (r) { const a = qzInt_(r, 2, 7), b = qzInt_(r, 1, 4), k = qzInt_(r, 3, 9), N = (a + b) * k;
+    return qzMk_(r, 'النسبة بين عدد الطلاب والمعلمين في رحلة ' + a + ' : ' + b + '، ومجموعهم ' + N + ' شخصًا. كم عدد الطلاب؟', qzUniq_(a * k, [b * k, N - b, a * (k + 1), Math.round(N / 2)]), 'مجموع الأجزاء = ' + (a + b) + '، قيمة الجزء = ' + N + ' ÷ ' + (a + b) + ' = ' + k + '، الطلاب = ' + a + ' × ' + k + ' = ' + (a * k) + '.'); },
+  lin: function (r) { const x = qzInt_(r, 2, 12), a = qzInt_(r, 2, 7), b = qzInt_(r, 1, 20), c = a * x + b, k = qzInt_(r, 2, 4);
+    return qzMk_(r, 'إذا كان ' + a + 'س + ' + b + ' = ' + c + '، فما قيمة ' + k + 'س؟', qzUniq_(k * x, [x, k * x + k, k * (x - 1), c - b]), a + 'س = ' + c + ' − ' + b + ' = ' + (c - b) + '، إذن س = ' + x + '، و' + k + 'س = ' + (k * x) + '. انتبه: المطلوب ' + k + 'س وليس س.'); },
+  spd: function (r) { const v = qzPick_(r, [60, 80, 90, 100, 120]), t = qzPick_(r, [1.5, 2, 2.5, 3, 4]), d = v * t;
+    return qzMk_(r, 'تقطع سيارة مسافة ' + d + ' كم بسرعة ثابتة ' + v + ' كم/ساعة. كم ساعة تستغرق الرحلة؟', qzUniq_(t, [t + 0.5, t - 0.5 > 0 ? t - 0.5 : t + 1, t * 2, t + 1.5]), 'الزمن = المسافة ÷ السرعة = ' + d + ' ÷ ' + v + ' = ' + t + ' ساعة.'); },
+  seq: function (r) { if (r() < .5) { const a = qzInt_(r, 2, 20), d = qzInt_(r, 3, 9), s = [a, a + d, a + 2 * d, a + 3 * d];
+      return qzMk_(r, 'ما العدد التالي في المتتابعة: ' + s.join(' ، ') + ' ، ؟', qzUniq_(a + 4 * d, [a + 4 * d + 1, a + 3 * d + 2, a + 5 * d, a + 4 * d - d + 1]), 'نضيف ' + d + ' في كل مرة: ' + (a + 3 * d) + ' + ' + d + ' = ' + (a + 4 * d) + '.'); }
+    const a = qzInt_(r, 1, 5), q = qzPick_(r, [2, 3]), s = [a, a * q, a * q * q, a * q * q * q];
+    return qzMk_(r, 'ما العدد التالي في المتتابعة: ' + s.join(' ، ') + ' ، ؟', qzUniq_(s[3] * q, [s[3] + (s[3] - s[2]), s[3] * q + q, s[3] * (q + 1)]), 'نضرب في ' + q + ' كل مرة: ' + s[3] + ' × ' + q + ' = ' + (s[3] * q) + '.'); },
+  rect: function (r) { const L = qzInt_(r, 5, 15), W = qzInt_(r, 2, L - 1), P = 2 * (L + W);
+    return qzMk_(r, 'مستطيل محيطه ' + P + ' سم وطوله ' + L + ' سم. ما مساحته؟', qzUniq_(L * W + ' سم²', [L * (P / 2) + ' سم²', P + ' سم²', L * (W + 1) + ' سم²', (L + W) * 2 + ' سم²']), 'العرض = ' + P + ' ÷ 2 − ' + L + ' = ' + W + '، والمساحة = ' + L + ' × ' + W + ' = ' + (L * W) + ' سم².'); },
+  frac: function (r) { const den = qzPick_(r, [3, 4, 5, 6, 8]), num = qzInt_(r, 1, den - 1), k = qzInt_(r, 3, 12), N = den * k, v = num * k;
+    return qzMk_(r, 'إذا كان ' + num + '/' + den + ' عددٍ ما يساوي ' + v + '، فما هذا العدد؟', qzUniq_(N, [v * den, v + den, N + k, N - k]), 'الجزء الواحد = ' + v + ' ÷ ' + num + ' = ' + k + '، والعدد = ' + k + ' × ' + den + ' = ' + N + '.'); },
+  pow: function (r) { const a = qzInt_(r, 2, 6), b = qzInt_(r, 2, 6), c = qzInt_(r, 1, a + b - 1), e = a + b - c;
+    return qzMk_(r, 'ما قيمة: (2^' + a + ' × 2^' + b + ') ÷ 2^' + c + ' ؟', qzUniq_('2^' + e, ['2^' + (a * b - c), '2^' + (a + b + c), '4^' + e, '2^' + (a * b)]), 'عند ضرب الأساسات المتساوية نجمع الأسس، وعند القسمة نطرحها: ' + a + ' + ' + b + ' − ' + c + ' = ' + e + '.'); },
+  cmp: function (r) { const t = qzInt_(r, 0, 3); let q, a, ex;
+    if (t === 0) { const k = qzInt_(r, 3, 15); q = 'القيمة الأولى: (' + k + ' + 1)²\nالقيمة الثانية: ' + k + '² + ' + (2 * k); a = 0; ex = '(' + k + '+1)² = ' + (k * k + 2 * k + 1) + '، والثانية = ' + (k * k + 2 * k) + '؛ الأولى أكبر بواحد.'; }
+    else if (t === 1) { const n = qzInt_(r, 3, 9); q = 'القيمة الأولى: 2^' + (n + 1) + '\nالقيمة الثانية: 2^' + n + ' + 2^' + n; a = 2; ex = '2^' + n + ' + 2^' + n + ' = 2 × 2^' + n + ' = 2^' + (n + 1) + '؛ متساويتان.'; }
+    else if (t === 2) { const X = qzPick_(r, [40, 60, 80, 120, 200]); q = 'القيمة الأولى: ¾ العدد ' + X + '\nالقيمة الثانية: 70% من العدد ' + X; a = 0; ex = '¾ = 75% وهي أكبر من 70% للعدد نفسه.'; }
+    else { q = 'إذا كان س عددًا حقيقيًا\nالقيمة الأولى: س²\nالقيمة الثانية: س'; a = 3; ex = 'إذا كان س = 2 فالأولى أكبر، وإذا كان س = ½ فالثانية أكبر؛ لذا المعطيات غير كافية.'; }
+    return { q: 'قارن بين القيمتين:\n' + q, o: QZ_CMP.slice(), a: a, ex: ex, cmp: 1 }; } };
+var QZ_TGEN = { /* التحصيلي: رياضيات وفيزياء */
+  der: function (r) { const a = qzInt_(r, 1, 5), b = qzInt_(r, -6, 6), c = qzInt_(r, 1, 9), k = qzInt_(r, 1, 4), v = 2 * a * k + b;
+    const co = function (v, sym) { return v === 0 ? '' : (v < 0 ? ' − ' : ' + ') + (Math.abs(v) === 1 ? '' : Math.abs(v)) + sym; };
+    return qzMk_(r, 'إذا كان ق(س) = ' + (a === 1 ? '' : a) + 'س²' + co(b, 'س') + ' + ' + c + '، فما قيمة قَ(' + k + ')؟ (رياضيات)', qzUniq_(v, [a * k * k + b * k + c, 2 * a * k, v + c, a * k + b]), 'قَ(س) = ' + (2 * a) + 'س' + (b ? (b < 0 ? ' − ' + (-b) : ' + ' + b) : '') + '، وعند س = ' + k + ': ' + v + '.'); },
+  root: function (r) { const r1 = qzInt_(r, 1, 7), r2 = qzInt_(r, 1, 8), S = r1 + r2, P = r1 * r2;
+    return qzMk_(r, 'ما مجموع جذري المعادلة: س² − ' + S + 'س + ' + P + ' = 0 ؟ (رياضيات)', qzUniq_(S, [P, -S, S + 1, r1 * 2]), 'مجموع الجذرين = −ب ÷ أ = ' + S + ' (الجذران ' + r1 + ' و' + r2 + ').'); },
+  log: function (r) { const b = qzPick_(r, [2, 3, 10]), n = qzInt_(r, 2, 5), v = Math.pow(b, n);
+    return qzMk_(r, 'ما قيمة لو' + (b === 10 ? '' : '_' + b) + '(' + v + ')؟ (رياضيات)', qzUniq_(n, [v / b, n + 1, b * n, n - 1]), b + '^' + n + ' = ' + v + '، إذن اللوغاريتم = ' + n + '.'); },
+  slope: function (r) { const x1 = qzInt_(r, -3, 3), y1 = qzInt_(r, -4, 4), m = qzPick_(r, [-3, -2, 2, 3, 4]), dx = qzInt_(r, 1, 4), x2 = x1 + dx, y2 = y1 + m * dx;
+    return qzMk_(r, 'ميل المستقيم المار بالنقطتين (' + x1 + '، ' + y1 + ') و(' + x2 + '، ' + y2 + '): (رياضيات)', qzUniq_(m, [-m, dx, m * dx, (x2 - x1) ? Math.round((x2 - x1) / (y2 - y1 || 1) * 10) / 10 : 1]), 'الميل = (ص₂ − ص₁) ÷ (س₂ − س₁) = ' + (y2 - y1) + ' ÷ ' + dx + ' = ' + m + '.'); },
+  fma: function (r) { const m = qzInt_(r, 2, 20), a = qzInt_(r, 2, 10);
+    return qzMk_(r, 'جسم كتلته ' + m + ' kg يتسارع بمقدار ' + a + ' m/s². ما القوة المحصلة المؤثرة فيه؟ (فيزياء)', qzUniq_(m * a + ' N', [(m + a) + ' N', Math.round(m / a * 10) / 10 + ' N', m * a * 2 + ' N', (m * a + 10) + ' N']), 'F = m × a = ' + m + ' × ' + a + ' = ' + (m * a) + ' N.'); },
+  ke: function (r) { const m = qzPick_(r, [2, 4, 6, 8, 10]), v = qzInt_(r, 2, 10), E = m * v * v / 2;
+    return qzMk_(r, 'جسم كتلته ' + m + ' kg يتحرك بسرعة ' + v + ' m/s. ما طاقته الحركية؟ (فيزياء)', qzUniq_(E + ' J', [m * v + ' J', m * v * v + ' J', m * v / 2 + ' J', (E + m) + ' J']), 'KE = ½ m v² = ½ × ' + m + ' × ' + (v * v) + ' = ' + E + ' J.'); },
+  ohm: function (r) { const R = qzPick_(r, [2, 3, 4, 5, 6, 10, 12]), I = qzInt_(r, 1, 6), V = I * R;
+    return qzMk_(r, 'مقاومة ' + R + ' Ω وُصلت بفرق جهد ' + V + ' V. ما شدة التيار المار فيها؟ (فيزياء)', qzUniq_(I + ' A', [V * R + ' A', (V + R) + ' A', R + ' A', (I + 1) + ' A']), 'I = V ÷ R = ' + V + ' ÷ ' + R + ' = ' + I + ' A.'); },
+  dens: function (r) { const V = qzPick_(r, [2, 4, 5, 10, 20]), d = qzPick_(r, [0.5, 1, 2, 2.5, 8]), m = V * d;
+    return qzMk_(r, 'جسم كتلته ' + m + ' g وحجمه ' + V + ' cm³. ما كثافته؟ (فيزياء)', qzUniq_(d + ' g/cm³', [m * V + ' g/cm³', V / m === d ? (d + 1) + ' g/cm³' : Math.round(V / m * 100) / 100 + ' g/cm³', (m + V) + ' g/cm³', d * 2 + ' g/cm³']), 'الكثافة = الكتلة ÷ الحجم = ' + m + ' ÷ ' + V + ' = ' + d + ' g/cm³.'); } };
+var QZ_SEC = { qd: { n: 'القدرات', parts: [['km', 'كمي', 5], ['lf', 'لفظي', 5]] }, th: { n: 'التحصيلي', parts: [['th', 'تحصيلي', 5]] }, st: { n: 'STEP', parts: [['st', 'English', 5]] } };
+var QZ_BASE = '2026-08-30';
+function qzDay_(iso) { return Math.round((Date.parse(iso + 'T12:00:00Z') - Date.parse(QZ_BASE + 'T12:00:00Z')) / 86400000); }
+function qzKey_(today) { /* آخر اثنين أو أربعاء */ const t = Date.parse(today + 'T12:00:00Z'); for (let i = 0; i < 7; i++) { const d = new Date(t - i * 86400000), w = d.getUTCDay(); if (w === 1 || w === 3) return d.toISOString().slice(0, 10); } return today; }
+function qzNext_(key) { const t = Date.parse(key + 'T12:00:00Z'); for (let i = 1; i < 8; i++) { const d = new Date(t + i * 86400000), w = d.getUTCDay(); if (w === 1 || w === 3) return d.toISOString().slice(0, 10); } return key; }
+function qzNo_(key) { const D = qzDay_(key); return Math.floor(D / 7) * 2 + ((D % 7 + 7) % 7 >= 3 ? 1 : 0); }
+function qzFromBank_(r, bank, i, kind) { const it = bank[i % bank.length];
+  if (kind === 'tn') return qzMk_(r, 'اختر الزوج الذي تماثل العلاقة بين كلمتيه العلاقة بين:\n«' + it[0] + '»', it[1], it[2], { t: 'تناظر لفظي' });
+  if (kind === 'km') return qzMk_(r, 'اختر ما يُكمل الفراغ:\n' + it[0], it[1], it[2], { t: 'إكمال جمل' });
+  if (kind === 'kh') return qzMk_(r, 'اختر الكلمة التي لا يتفق معناها مع سياق الجملة:\n«' + it[0] + '»', it[1], 'الصواب: «' + it[2] + '» بدل «' + it[1][0] + '».', { t: 'الخطأ السياقي' });
+  if (kind === 'sh') return qzMk_(r, 'اختر الكلمة المختلفة عن البقية:', it[0], it[1], { t: 'المفردة الشاذة' });
+  if (kind === 'ai') return qzMk_(r, it[1], it[2], it[3], { t: 'استيعاب المقروء', p: it[0] });
+  if (kind === 'ch' || kind === 'bi' || kind === 'ph') return qzMk_(r, it[0], it[1], it[2], { t: { ch: 'كيمياء', bi: 'أحياء', ph: 'فيزياء' }[kind] });
+  if (kind === 'gr') return qzMk_(r, it[0], it[1], it[2], { t: 'Grammar', en: 1 });
+  if (kind === 'vo') return qzMk_(r, it[0], it[1], it[2], { t: 'Vocabulary', en: 1 });
+  if (kind === 'rd') return qzMk_(r, it[1], it[2], it[3], { t: 'Reading', en: 1, p: it[0] });
+  if (kind === 'ls') return qzMk_(r, it[1], it[2], it[3], { t: 'Listening', en: 1, au: it[0] }); }
+function qzOrd_(kind) { const b = QZB[kind]; return qzShuf_(qzRng_('ord-' + kind), b.map(function (_, i) { return i; })); }
+function qzBuild_(sec, key) { /* أسئلة الجلسة — حتمية لكل مفتاح */
+  const n = qzNo_(key), r = qzRng_(sec + '|' + key), out = [], O = {}, ord = function (k) { return O[k] || (O[k] = qzOrd_(k)); }, B = function (k, j) { const o = ord(k); return qzFromBank_(r, QZB[k], o[j % o.length], k); };
+  if (sec === 'qd') { const G = qzShuf_(qzRng_('g|' + key), Object.keys(QZ_GEN)).slice(0, 5); G.forEach(function (g) { const x = QZ_GEN[g](r); x.t = 'كمي'; out.push(x); });
+    out.push(B('tn', n), B('km', n), B('kh', n), B('sh', n), B('ai', n)); }
+  else if (sec === 'th') { const m = Object.keys(QZ_TGEN).slice(0, 4), p = Object.keys(QZ_TGEN).slice(4);
+    const a = QZ_TGEN[m[n % m.length]](r); a.t = 'رياضيات'; const b = QZ_TGEN[p[n % p.length]](r); b.t = 'فيزياء'; out.push(a, b, B('ch', n), B('bi', n), n % 2 ? B('ph', Math.floor(n / 2)) : B(n % 4 ? 'ch' : 'bi', n + 13)); }
+  else { out.push(B('ls', 2 * n), B('ls', 2 * n + 1), B('gr', n), B('vo', n), B('rd', n)); }
+  return out.map(function (x, i) { x.i = i; return x; });
+}
+function qzPublic_(items) { return items.map(function (x) { const o = { i: x.i, q: x.q, o: x.o, t: x.t }; if (x.p) o.p = x.p; if (x.au) o.au = x.au; if (x.en) o.en = 1; return o; }); }
+function qzSecKeys_() { return Object.keys(QZ_SEC); }
+function qzScoreOf_(R) { const o = {}; qzSecKeys_().forEach(function (s) { if (R && R[s]) o[s] = { s: R[s].s, n: R[s].n, km: R[s].km, lf: R[s].lf }; }); return o; }
+function stuQz_(t, a) {
+  if (!t || (t.role !== 's' && t.role !== 'p')) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
+  const today = today_(), key = qzKey_(today), k = 'qz/' + t.st, H = get_(k) || {}, cur = H[key] || {};
+  if (a.start || a.submit || a.review) { const sec = String(a.start || a.submit || a.review); if (!QZ_SEC[sec]) throw new Error('قسم غير معروف.'); const kk = /^\d{4}-\d{2}-\d{2}$/.test(a.key || '') ? a.key : key, R = (H[kk] || {})[sec];
+    if (a.review || R) { if (!R) throw new Error('لم تُجب على هذا الاختبار.'); const items = qzBuild_(sec, kk); return { sec: sec, key: kk, done: 1, res: R, items: items }; }
+    if (t.role !== 's') throw new Error('الاختبار للطالب.');
+    if (a.start) return { sec: sec, key: key, items: qzPublic_(qzBuild_(sec, key)) };
+    return lock_(function () { const H2 = get_(k) || {}; H2[key] = H2[key] || {}; if (H2[key][sec]) throw new Error('أجبت على هذا الاختبار مسبقًا.'); const items = qzBuild_(sec, key), ans = (a.ans || []).slice(0, items.length).map(function (v) { return v === null || v === undefined || v === '' ? -1 : +v; });
+      let s = 0, km = 0, lf = 0; items.forEach(function (x, i) { if (ans[i] === x.a) { s++; if (sec === 'qd') { if (i < 5) km++; else lf++; } } });
+      const R2 = { s: s, n: items.length, ans: ans, t: Math.max(0, Math.min(7200, +a.secs || 0)), at: Date.now() }; if (sec === 'qd') { R2.km = km; R2.lf = lf; }
+      H2[key][sec] = R2; const ks = Object.keys(H2).sort(); while (ks.length > 80) delete H2[ks.shift()]; put_(k, H2); return { sec: sec, key: key, done: 1, res: R2, items: items }; }); }
+  const hist = Object.keys(H).sort().reverse().slice(0, 16).map(function (kk) { return { k: kk, r: qzScoreOf_(H[kk]) }; });
+  return { key: key, next: qzNext_(key), cur: qzScoreOf_(cur), hist: hist, secs: QZ_SEC };
+}
+function qzSummary_(st) { const H = get_('qz/' + st) || {}, key = qzKey_(today_()); const ks = Object.keys(H).sort().reverse().slice(0, 6); return { key: key, cur: qzScoreOf_(H[key] || {}), last: ks.map(function (kk) { return { k: kk, r: qzScoreOf_(H[kk]) }; }) }; }
+function dQz_(a, t, adm) { /* إحصائية أسبوعية للموجه والإدارة */
+  if (!adm && !(isDep_(t, adm) || isRole_(t, 'counselor') || isRole_(t, 'principal'))) throw new Error('للموجه الطلابي والإدارة.');
+  const d0 = /^\d{4}-\d{2}-\d{2}$/.test(a.week || '') ? a.week : (function () { const t0 = Date.parse(today_() + 'T12:00:00Z'), w = new Date(t0).getUTCDay(); return new Date(t0 - w * 86400000).toISOString().slice(0, 10); })();
+  const d1 = new Date(Date.parse(d0 + 'T12:00:00Z') + 6 * 86400000).toISOString().slice(0, 10);
+  const all = coll_('qz'), cs = classes_(), cls = {}, nm = {}; Object.keys(cs).forEach(function (c) { (cs[c].list || []).forEach(function (x) { cls[x.i] = c; nm[x.i] = x.n; }); });
+  const S = {}, C = {}, top = {}; qzSecKeys_().forEach(function (s) { S[s] = { n: 0, sum: 0, tot: 0, stu: 0 }; top[s] = []; });
+  let part = 0; Object.keys(all).forEach(function (st) { const H = all[st] || {}; let any = false; const best = {};
+    Object.keys(H).forEach(function (kk) { if (kk < d0 || kk > d1) return; qzSecKeys_().forEach(function (s) { const R = (H[kk] || {})[s]; if (!R) return; any = true; S[s].n++; S[s].sum += R.s; S[s].tot += R.n; best[s] = best[s] || { s: 0, n: 0 }; best[s].s += R.s; best[s].n += R.n;
+      const c = cls[st] || '—'; C[c] = C[c] || {}; C[c][s] = C[c][s] || { sum: 0, tot: 0, n: 0, stu: {} }; C[c][s].sum += R.s; C[c][s].tot += R.n; C[c][s].n++; C[c][s].stu[st] = 1; }); });
+    if (any) { part++; Object.keys(best).forEach(function (s) { S[s].stu++; top[s].push({ n: nm[st] || st, c: cls[st] || '', p: Math.round(best[s].s / best[s].n * 100), a: best[s].n }); }); } });
+  const out = { from: d0, to: d1, part: part, total: Object.keys(cls).length, sec: {}, cls: [], top: {} };
+  qzSecKeys_().forEach(function (s) { out.sec[s] = { n: S[s].n, stu: S[s].stu, avg: S[s].tot ? Math.round(S[s].sum / S[s].tot * 100) : null }; top[s].sort(function (x, y) { return y.p - x.p || y.a - x.a; }); out.top[s] = top[s].slice(0, 5); });
+  Object.keys(C).sort().forEach(function (c) { const row = { c: c, n: (cs[c] || {}).name || c, size: ((cs[c] || {}).list || []).length }; qzSecKeys_().forEach(function (s) { const z = C[c][s]; row[s] = z ? { avg: Math.round(z.sum / z.tot * 100), stu: Object.keys(z.stu).length } : null; }); out.cls.push(row); });
+  return out;
+}
+
 function lineCfg_() { /* إعداد الطابور: المشرف الأستاذ عبدالوهاب العوسي، والمستثنون حسب توجيه المدير */
   const C = get_('line/cfg'); if (C && C.init) return C; const SS = coll_('staff'); if (!Object.keys(SS).length) return { sup: [], ex: [] };
   const W = function (n) { return nA_(n).split(' ').filter(function (w) { return w && w !== 'بن'; }); }, has = function (w, t) { return w.some(function (x) { return x.indexOf(t) >= 0; }); };
@@ -968,6 +1358,7 @@ function dApi_(action, a, t, adm) {
       const o = [], d0 = today_(); for (let i = -7; i <= 21; i++) { const x = Utilities.formatDate(new Date(new Date(d0 + 'T12:00:00Z').getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd'), P = get_('pre/' + x); if (!P) continue; Object.keys(P).forEach(function (stu) { const f = findStu_(stu); if (f) o.push(Object.assign({ d: x, stu: stu, n0: f.s.n, c: f.c.id }, P[stu])); }); }
       return { list: o, reasons: PRE_R }; }
     case 'dLive': return dLive_(a, t, adm);
+    case 'dQz': return dQz_(a, t, adm);
     case 'dMyDay': { /* حصص المعلم اليوم: الحالية والقادمة */
       if (!t || !t.sid) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
       const d = today_(), now = vNow_().slice(11), dw = new Date(d + 'T12:00:00Z').getUTCDay(), c = dcfg_(), T = tt_().t || {}, cs = classes_(), L = [];
@@ -1614,7 +2005,8 @@ function stuMe_(t) {
   const RM = get_('rec/map') || { items: [] }, RCF = get_('rec/cfg') || {}, grd = RCF.hide ? null : RM.items.filter(function (x) { return x.cls === f.c.id || XC.indexOf(x.cls) >= 0; }).map(function (x) { const D0 = get_('rec/' + x.id) || {}; return { subj: x.subj, tpl: x.tpl, p1: (D0.p1 || {})[t.st] || null, p2: (D0.p2 || {})[t.st] || null, fin: (D0.fin || {})[t.st], at: D0.at || 0 }; });
   let lvn = 0; try { const keys = lvMe_(t, null), me = lvKey_(t, null), lim = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), LA = coll_('live'); Object.keys(LA).forEach(function (k) { const L = LA[k]; if (!L || !lvSees_(L, keys, t, null)) return; if (L.st === 'live' || (L.st === 'sched' && String(L.at) >= vNow_().slice(0, 10)) || (L.pub && !(L.ack || {})[me] && String(L.at).slice(0, 10) >= lim)) lvn++; }); } catch (e) {}
   const SPf = get_('sprof/' + t.st) || {};
-  return { lvn: lvn, sprof: { photo: SPf.photo || '', sig: !!SPf.sig }, grd: grd, mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
+  let qzs = null; try { qzs = qzSummary_(t.st); } catch (e) {}
+  return { qzs: qzs, lvn: lvn, sprof: { photo: SPf.photo || '', sig: !!SPf.sig }, grd: grd, mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
 }
 
 /* ======================= حساب الأسرة ======================= */
