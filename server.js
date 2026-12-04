@@ -195,6 +195,7 @@ function api(action, a) {
     if (action === 'stuVoice') return stuVoice_(t, a);
     if (action === 'stuPre') return stuPre_(t, a);
     if (action === 'stuLive') return stuLive_(t, a);
+    if (action === 'stuProf') return stuProf_(t, a);
     switch (action) {
       case 'logout':
         logout_(a.tt); logout_(a.ta); return { ok: true };
@@ -540,14 +541,14 @@ function lvAudLog_(aud) { /* تحويل جمهور البث إلى مفاتيح 
 function lvAudCount_(aud) { const cs = classes_(); let n = 0, all = 0; Object.keys(cs).forEach(function (c) { all += (cs[c].list || []).length; }); const has = function (k) { return (aud || []).indexOf(k) >= 0; };
   if (has('tall')) n += Object.keys(coll_('staff')).length; if (has('sall')) n += all; if (has('pall')) n += all;
   (aud || []).forEach(function (k) { const cm = /^com:(.+)$/.exec(k); if (cm) { const c = get_('committees/' + cm[1]); if (c && !has('tall')) n += comMembersIds_(c).length; return; } const m = /^(sc|pc):(.+)$/.exec(k); if (m) { if (!has(m[1] === 'sc' ? 'sall' : 'pall')) n += ((cs[m[2]] || {}).list || []).length; } else if (/^sid:/.test(k)) { if (!has('tall')) n++; } else if (/^(s|p):/.test(k)) n++; }); return n; }
-function lvNotify_(L, msg, aud) { const d = today_(), e = ev_(d); log_(e, 'live', msg, aud || lvAudLog_(L.aud), { live: L.id }); put_('ev/' + d, e); }
+function lvNotify_(L, msg, aud, xx) { const d = today_(), e = ev_(d); log_(e, 'live', msg, aud || lvAudLog_(L.aud), Object.assign({ live: L.id }, xx || {})); put_('ev/' + d, e); }
 function lvSigners_(L) { /* المنسوبون المعنيون بتوقيع المحضر */
   const o = {}; (L.aud || []).forEach(function (k) { let m = /^sid:(.+)$/.exec(k); if (m) o[m[1]] = 1; m = /^com:(.+)$/.exec(k); if (m) { const c = get_('committees/' + m[1]); if (c) comMembersIds_(c).forEach(function (x) { o[x] = 1; }); } });
   Object.keys(L.joins || {}).forEach(function (k) { const m = /^sid:(.+)$/.exec(k); if (m) o[m[1]] = 1; }); Object.keys(L.sigs || {}).forEach(function (k) { o[k] = 1; });
   if (/^s\d|^[\w-]+$/.test(L.by || '') && L.by !== 'adm') delete o[L.by]; return Object.keys(o); }
 function lvPub_(L, me) { /* ما يُرسل للعميل */
-  const o = {}; ['id', 'kind', 'title', 'note', 'by', 'byN', 'plat', 'url', 'room', 'at', 'dur', 'aud', 'audN', 'st', 't0', 't1', 'notes', 'recs', 'pub', 'created'].forEach(function (k) { o[k] = L[k]; });
-  o.nJ = Object.keys(L.joins || {}).length; o.nA = Object.keys(L.ack || {}).length; const sg = lvSigners_(L); o.nS = sg.length; o.nSg = sg.filter(function (x) { return (L.sigs || {})[x]; }).length; o.needSig = /^sid:/.test(me) && sg.indexOf(me.slice(4)) >= 0; o.signed = !!(L.sigs || {})[me.slice(4)]; o.nAud = lvAudCount_(L.aud); o.joined = !!(L.joins || {})[me]; o.acked = !!(L.ack || {})[me];
+  const o = {}; ['id', 'kind', 'title', 'note', 'by', 'byN', 'plat', 'url', 'room', 'at', 'dur', 'aud', 'audN', 'st', 't0', 't1', 'notes', 'recs', 'pub', 'created', 'call'].forEach(function (k) { o[k] = L[k]; });
+  o.dec = Object.keys(L.dec || {}).length; o.nJ = Object.keys(L.joins || {}).length; o.nA = Object.keys(L.ack || {}).length; const sg = lvSigners_(L); o.nS = sg.length; o.nSg = sg.filter(function (x) { return (L.sigs || {})[x]; }).length; o.needSig = /^sid:/.test(me) && sg.indexOf(me.slice(4)) >= 0; o.signed = !!(L.sigs || {})[me.slice(4)]; o.nAud = lvAudCount_(L.aud); o.joined = !!(L.joins || {})[me]; o.acked = !!(L.ack || {})[me];
   return o; }
 function lvCan_(t, adm) { return !!adm || isDep_(t, adm) || isRole_(t, 'counselor') || isRole_(t, 'activity') || capsOf_(t, false).indexOf('live') >= 0; }
 function lvAllowAud_(aud, t, adm) { /* المعلم: زملاؤه وطلاب فصوله وأولياء أمورهم فقط */
@@ -569,6 +570,7 @@ function lvAct_(a, t, adm) { /* العمليات المشتركة بين الم�
   const me = lvKey_(t, adm), keys = lvMe_(t, adm);
   if (a.join) { return lock_(function () { const L = get_('live/' + S_(a.join, 40)); if (!L || !lvSees_(L, keys, t, adm)) throw new Error('البث غير متاح لك.'); const org = (adm && L.by === 'adm') || (t && t.sid && L.by === t.sid); if (!a.ck && !org) throw new Error('أكّد إغلاق المايك والكاميرا أولًا.');
     L.joins = L.joins || {}; if (!L.joins[me]) { L.joins[me] = { n: lvNameOf_(me), at: vNow_().slice(11, 16), ck: 1 }; put_('live/' + L.id, L); } return { ok: true, room: L.room, url: L.url, plat: L.plat }; }); }
+  if (a.decline) { return lock_(function () { const L = get_('live/' + S_(a.decline, 40)); if (!L || !lvSees_(L, keys, t, adm)) throw new Error('غير متاح.'); L.dec = L.dec || {}; L.dec[me] = Date.now(); put_('live/' + L.id, L); return { ok: true }; }); }
   if (a.ack) { return lock_(function () { const L = get_('live/' + S_(a.ack, 40)); if (!L || !L.pub || !lvSees_(L, keys, t, adm)) throw new Error('المحضر غير متاح.'); L.ack = L.ack || {}; if (!L.ack[me]) { L.ack[me] = Date.now(); put_('live/' + L.id, L); } return { ok: true }; }); }
   if (a.req) { limit_('lvr' + me, 15, 3600); const q = a.req, to = (q.to || []).map(function (x) { return S_(x, 40); }).filter(function (x) { return /^(sid:[\w-]+|adm)$/.test(x) || (!(t && (t.role === 's' || t.role === 'p')) && /^(s|p):[\w-]+$/.test(x)); }).slice(0, 40);
     if (!to.length) throw new Error('اختر من تطلب الاجتماع معه.'); if (t && t.role === 's') throw new Error('طلب الاجتماع لولي الأمر والمنسوبين.');
@@ -588,6 +590,9 @@ function dLive_(a, t, adm) {
   const r0 = lvAct_(a, t, adm); if (r0) return r0;
   const me = lvKey_(t, adm), big = lvCan_(t, adm);
   const own = function (id) { const L = get_('live/' + S_(id, 40)); if (!L) throw new Error('غير موجود.'); if (!(adm || (t && L.by === t.sid) || isRole_(t, 'principal'))) throw new Error('للمنظّم فقط.'); return L; };
+  if (a.call) { limit_('lvc' + me, 20, 3600); return lock_(function () { const to = S_(a.call.to, 40); if (!/^(sid|s|p):[\w-]+$/.test(to)) throw new Error('اختر الشخص.'); const ok = lvAllowAud_([to], t, adm); if (!ok.length) throw new Error('لا يمكنك الاتصال بهذا الشخص.');
+    const L = { id: lvId_().slice(0, 14), kind: 'mt', call: 1, title: 'اتصال مباشر: ' + lvNameOf_(me) + ' ← ' + lvNameOf_(to), note: S_(a.call.note, 200), by: t && t.sid ? t.sid : 'adm', byN: lvNameOf_(me), plat: 'madar', room: 'Madar-' + lvId_(), at: vNow_().slice(0, 16), dur: 15, aud: [to], audN: lvNameOf_(to), st: 'live', t0: vNow_().slice(11, 16), joins: {}, ack: {}, notes: [], recs: [], created: Date.now() };
+    put_('live/' + L.id, L); lvNotify_(L, '📞 اتصال مباشر من ' + L.byN + (L.note ? ' — ' + L.note : ''), null, { call: 1 }); return { ok: true, id: L.id, room: L.room }; }); }
   if (a.save && !big) throw new Error('إنشاء البث والاجتماعات للمدير والوكلاء والموجّهين ورائد النشاط ومن يمنحه المدير الصلاحية — ويمكنك «طلب اجتماع».');
   if (a.save) { return lock_(function () { const q = a.save, isNew = !q.id; const L = isNew ? { id: lvId_().slice(0, 14), by: t && t.sid ? t.sid : 'adm', byN: lvNameOf_(me), st: 'sched', joins: {}, ack: {}, notes: [], recs: [], created: Date.now() } : own(q.id);
     if (L.st === 'end' && !isNew) throw new Error('انتهى البث، يمكنك تعديل المحضر فقط.');
@@ -620,6 +625,15 @@ function dLive_(a, t, adm) {
   const cm = coll_('committees'); out.coms = Object.keys(cm).filter(function (k) { return cm[k] && cm[k].name; }).map(function (k) { return { id: k, n: cm[k].name, k: cm[k].kind || 'لجنة', c: comMembersIds_(cm[k]).length }; });
   const sc = coll_('staff'); out.staff = Object.keys(sc).filter(function (k) { return sc[k] && sc[k].name && !sc[k].off; }).map(function (k) { return { id: k, n: sc[k].name }; }).sort(function (x, y) { return x.n.localeCompare(y.n, 'ar'); });
   return out;
+}
+function stuProf_(t, a) {
+  if (!t || (t.role !== 's' && t.role !== 'p')) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
+  const k = 'sprof/' + t.st, P = get_(k) || {};
+  if (a.set) { if (t.role !== 's') throw new Error('الطالب فقط يعدّل ملفه.'); limit_('sp' + t.st, 30, 3600); return lock_(function () { const Q = get_(k) || {};
+    if (a.photo !== undefined) { const v = String(a.photo || ''); if (v && (!/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 220000)) throw new Error('الصورة غير صالحة أو كبيرة.'); Q.photo = v; }
+    if (a.sig !== undefined) { const v = String(a.sig || ''); Q.sig = v ? sigOk_(v) : ''; if (v && !Q.sig) throw new Error('التوقيع غير صالح.'); }
+    Q.at = Date.now(); put_(k, Q); return { ok: true, prof: Q }; }); }
+  return { prof: P };
 }
 function stuLive_(t, a) {
   if (!t || (t.role !== 's' && t.role !== 'p')) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
@@ -674,7 +688,7 @@ function audOf_(t, adm) {
 function feed_(d, aud) {
   const e = ev_(d);
   const now = vNow_();
-  return e.log.filter(function (x) { return (!x.rel || x.rel <= now) && (!aud || x.aud.some(function (k) { return aud.indexOf(k) >= 0; })); }).map(function (x) { return { id: x.id, t: x.t, ty: x.ty, msg: x.msg, d: d }; });
+  return e.log.filter(function (x) { return (!x.rel || x.rel <= now) && (!aud || x.aud.some(function (k) { return aud.indexOf(k) >= 0; })); }).map(function (x) { const o = { id: x.id, t: x.t, ty: x.ty, msg: x.msg, d: d }; if (x.call) { o.call = 1; o.live = x.live; } return o; });
 }
 
 /* ---------- ملخص الطالب ---------- */
@@ -1374,7 +1388,7 @@ function dApi_(action, a, t, adm) {
     case 'dBehP': {
       if (!t || (t.role !== 'p' && t.role !== 's')) throw new Error('هذه العملية لولي الأمر أو الطالب.');
       return lock_(function () { const k = 'beh/' + t.st, L = get_(k) || { list: [] }; L.list = L.list || [];
-        if (a.pledge) { L.pled = L.pled || {}; L.pled[t.role] = Date.now(); if (t.role === 'p') { L.pled.ph = String(a.ph || '').slice(0, 20); L.pled.ph2 = String(a.ph2 || '').slice(0, 20); L.pled.work = String(a.work || '').slice(0, 80); } put_(k, L); if (t.role === 'p') [a.ph, a.ph2].forEach(function (v) { if (ph9_(v)) { try { famApi_('stuFamPh', { ph: v }, t); } catch (e) {} } }); return { ok: true }; }
+        if (a.pledge) { L.pled = L.pled || {}; L.pled[t.role] = Date.now(); if (t.role === 's' && a.sig) { const sg = sigOk_(a.sig); if (sg) { const SP = get_('sprof/' + t.st) || {}; SP.sig = sg; put_('sprof/' + t.st, SP); L.pled.sigs = 1; } } if (t.role === 'p') { L.pled.ph = String(a.ph || '').slice(0, 20); L.pled.ph2 = String(a.ph2 || '').slice(0, 20); L.pled.work = String(a.work || '').slice(0, 80); } put_(k, L); if (t.role === 'p') [a.ph, a.ph2].forEach(function (v) { if (ph9_(v)) { try { famApi_('stuFamPh', { ph: v }, t); } catch (e) {} } }); return { ok: true }; }
         const r = L.list.filter(function (x) { return x.id === a.id && x.notify; })[0]; if (!r) throw new Error('غير موجود.');
         if (a.ack) r.ack = Date.now();
         if (a.reply && r.inv) { r.inv.reply = a.reply === 'chg' ? 'chg' : 'ok'; r.inv.rd = a.reply === 'chg' ? okDate_(a.rd || today_()) : ''; r.inv.rt = String(a.rt || '').slice(0, 10); r.inv.rat = Date.now(); const f = findStu_(t.st); const e = ev_(today_()); log_(e, 'beh', 'رد ولي أمر ' + (f ? f.s.n : '') + ' على الدعوة: ' + (r.inv.reply === 'ok' ? 'سيحضر في الموعد' : 'يطلب تغيير الموعد إلى ' + r.inv.rd + ' ' + r.inv.rt), ['beh'], { stu: t.st }); put_('ev/' + today_(), e); }
@@ -1598,7 +1612,9 @@ function stuMe_(t) {
   const ex = (get_('pex/' + t.st) || { list: [] }).list, ce = (get_('cert/' + t.st) || { list: [] }).list.filter(function (x) { return !x.st || x.st === 'ok'; }), hl = get_('hlth/' + t.st) || {}, fam = (get_('fam/main') || { list: [] }).list;
   const BH = get_('beh/' + t.st) || {}, cf0 = dcfg_(); const beh = { term: cf0.termFrom || '', list: (BH.list || []).filter(function (x) { return x.notify; }).map(function (x) { return { id: x.id, d: x.d, deg: x.deg, cat: x.cat, art: x.art, type: x.type, rep: x.rep, proc: x.proc, ded: x.ded, st: x.st, inv: x.inv || null, ack: x.ack || 0 }; }), dedAll: (BH.list || []).filter(function (x) { return x.st !== 'reported'; }).map(function (x) { return { d: x.d, ded: x.ded || 0 }; }), comp: BH.comp || [], pled: BH.pled || {} };
   const RM = get_('rec/map') || { items: [] }, RCF = get_('rec/cfg') || {}, grd = RCF.hide ? null : RM.items.filter(function (x) { return x.cls === f.c.id || XC.indexOf(x.cls) >= 0; }).map(function (x) { const D0 = get_('rec/' + x.id) || {}; return { subj: x.subj, tpl: x.tpl, p1: (D0.p1 || {})[t.st] || null, p2: (D0.p2 || {})[t.st] || null, fin: (D0.fin || {})[t.st], at: D0.at || 0 }; });
-  return { grd: grd, mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
+  let lvn = 0; try { const keys = lvMe_(t, null), me = lvKey_(t, null), lim = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), LA = coll_('live'); Object.keys(LA).forEach(function (k) { const L = LA[k]; if (!L || !lvSees_(L, keys, t, null)) return; if (L.st === 'live' || (L.st === 'sched' && String(L.at) >= vNow_().slice(0, 10)) || (L.pub && !(L.ack || {})[me] && String(L.at).slice(0, 10) >= lim)) lvn++; }); } catch (e) {}
+  const SPf = get_('sprof/' + t.st) || {};
+  return { lvn: lvn, sprof: { photo: SPf.photo || '', sig: !!SPf.sig }, grd: grd, mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
 }
 
 /* ======================= حساب الأسرة ======================= */
