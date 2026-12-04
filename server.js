@@ -194,6 +194,7 @@ function api(action, a) {
     if (action === 'stuClean') return stuClean_(t, a);
     if (action === 'stuVoice') return stuVoice_(t, a);
     if (action === 'stuPre') return stuPre_(t, a);
+    if (action === 'stuLive') return stuLive_(t, a);
     switch (action) {
       case 'logout':
         logout_(a.tt); logout_(a.ta); return { ok: true };
@@ -412,7 +413,7 @@ function api(action, a) {
    الاستدعاء، حضور المعلمين والانتظار، المناوبة، الإحصائيات، التنبيهات
    ===================================================================== */
 const TZ = 'Asia/Riyadh';
-const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget', 'oplan', 'line', 'rec'];
+const DCAPS = ['late', 'perm', 'duty', 'tabs', 'call', 'guard', 'view', 'circ', 'maint', 'canteen', 'exc', 'beh', 'nabs', 'nlate', 'clean', 'budget', 'oplan', 'line', 'rec', 'live'];
 const ABS_TYPES = ['مرضي', 'اضطراري', 'إجازة استثنائية', 'ولادة', 'وفاة', 'مهمة رسمية', 'أخرى'];
 const DEF_SCHED = [{ l: 'دخول الطلاب', f: '06:40', t: '07:00' }, { l: 'الطابور', f: '07:00', t: '07:15' }, { l: 'الحصة 1', f: '07:15', t: '08:05', p: 1 }, { l: 'الحصة 2', f: '08:05', t: '08:55', p: 2 }, { l: 'الحصة 3', f: '08:55', t: '09:45', p: 3 }, { l: 'الفسحة', f: '09:45', t: '10:05' }, { l: 'الحصة 4', f: '10:05', t: '10:55', p: 4 }, { l: 'الحصة 5', f: '10:55', t: '11:40', p: 5 }, { l: 'الحصة 6', f: '11:40', t: '12:25', p: 6 }, { l: 'فسحة الصلاة', f: '12:25', t: '12:40' }, { l: 'الحصة 7', f: '12:40', t: '13:25', p: 7 }];
 const DEF_TIMES = DEF_SCHED.filter(function (x) { return x.p; }).map(function (x) { return [x.f, x.t]; });
@@ -515,6 +516,110 @@ function exlTick_() { /* تكليف إعداد الأسئلة: إظهار من �
       if (late.length) { const e = ev_(d); log_(e, 'rec', '⏰ تذكير: لم تُسلَّم أسئلة اختبار نهاية الفصل بعد — آخر موعد ' + E.due + ' (متبقٍ ' + (left === 0 ? 'اليوم' : left === 1 ? 'يوم واحد' : left + ' أيام') + ')', late.map(function (s) { return 'sid:' + s; }), {}); put_('ev/' + d, e); }
       E.rem[n] = Date.now(); ch = true; } }); }
   if (ch) put_('rec/exl', E); }
+
+/* ===================== البث المباشر والاجتماعات ===================== */
+function S_(v, n) { return String(v == null ? '' : v).trim().slice(0, n || 200); }
+function lvId_() { let r = ''; try { r = Utilities.getUuid().replace(/-/g, ''); } catch (e) {} while (r.length < 20) r += Math.random().toString(36).slice(2); return r.slice(0, 20); }
+function lvMe_(t, adm) { /* مفاتيح هوية المستخدم لمطابقة الجمهور */
+  if (adm) return ['adm'];
+  if (t.role === 's' || t.role === 'p') { const f = findStu_(t.st), c = f ? f.c.id : ''; return t.role === 's' ? ['s:' + t.st, 'sc:' + c, 'sall'] : ['p:' + t.st, 'pc:' + c, 'pall']; }
+  return ['sid:' + t.sid, 'tall'];
+}
+function lvKey_(t, adm) { return adm ? 'adm' : t.role === 's' ? 's:' + t.st : t.role === 'p' ? 'p:' + t.st : 'sid:' + t.sid; }
+function lvNameOf_(k) { const m = /^(sid|s|p):(.+)$/.exec(k); if (!m) return k === 'adm' ? 'مدير المدرسة' : k; if (m[1] === 'sid') return sname_(m[2]) || m[2]; const f = findStu_(m[2]); return f ? (m[1] === 'p' ? 'ولي أمر ' : '') + f.s.n : m[2]; }
+function lvSees_(L, keys, t, adm) { if (adm || (t && t.sid && L.by === t.sid)) return true; if (t && t.sid && isRole_(t, 'principal')) return true; return (L.aud || []).some(function (k) { return keys.indexOf(k) >= 0; }); }
+function lvAudLog_(aud) { /* تحويل جمهور البث إلى مفاتيح التنبيهات */
+  const o = {}, cs = classes_();
+  (aud || []).forEach(function (k) { const m = /^([a-z]+):?(.*)$/.exec(k); if (!m) return;
+    if (k === 'tall') o.all = 1; else if (k === 'sall') o.students = 1; else if (k === 'pall') o.parents = 1;
+    else if (m[1] === 'sid') o['sid:' + m[2]] = 1; else if (m[1] === 's') o['stu:' + m[2]] = 1; else if (m[1] === 'p') o['p:' + m[2]] = 1;
+    else if (m[1] === 'sc' || m[1] === 'pc') ((cs[m[2]] || {}).list || []).forEach(function (x) { o[(m[1] === 'sc' ? 'stu:' : 'p:') + x.i] = 1; }); });
+  return Object.keys(o);
+}
+function lvAudCount_(aud) { const cs = classes_(); let n = 0, all = 0; Object.keys(cs).forEach(function (c) { all += (cs[c].list || []).length; }); const has = function (k) { return (aud || []).indexOf(k) >= 0; };
+  if (has('tall')) n += Object.keys(coll_('staff')).length; if (has('sall')) n += all; if (has('pall')) n += all;
+  (aud || []).forEach(function (k) { const m = /^(sc|pc):(.+)$/.exec(k); if (m) { if (!has(m[1] === 'sc' ? 'sall' : 'pall')) n += ((cs[m[2]] || {}).list || []).length; } else if (/^sid:/.test(k)) { if (!has('tall')) n++; } else if (/^(s|p):/.test(k)) n++; }); return n; }
+function lvNotify_(L, msg, aud) { const d = today_(), e = ev_(d); log_(e, 'live', msg, aud || lvAudLog_(L.aud), { live: L.id }); put_('ev/' + d, e); }
+function lvPub_(L, me) { /* ما يُرسل للعميل */
+  const o = {}; ['id', 'kind', 'title', 'note', 'by', 'byN', 'plat', 'url', 'room', 'at', 'dur', 'aud', 'audN', 'st', 't0', 't1', 'notes', 'recs', 'pub', 'created'].forEach(function (k) { o[k] = L[k]; });
+  o.nJ = Object.keys(L.joins || {}).length; o.nA = Object.keys(L.ack || {}).length; o.nAud = lvAudCount_(L.aud); o.joined = !!(L.joins || {})[me]; o.acked = !!(L.ack || {})[me];
+  return o; }
+function lvCan_(t, adm) { return !!adm || isDep_(t, adm) || isRole_(t, 'counselor') || isRole_(t, 'activity') || capsOf_(t, false).indexOf('live') >= 0; }
+function lvAllowAud_(aud, t, adm) { /* المعلم: زملاؤه وطلاب فصوله وأولياء أمورهم فقط */
+  if (lvCan_(t, adm)) return aud;
+  const my = clsOfTeacher_(t.sid), cs = classes_();
+  return aud.filter(function (k) { const m = /^([a-z]+):(.+)$/.exec(k); if (!m) return false; if (m[1] === 'sid') return true;
+    if (m[1] === 'sc' || m[1] === 'pc') return my.indexOf(m[2]) >= 0;
+    if (m[1] === 's' || m[1] === 'p') { const f = findStu_(m[2]); return !!f && my.indexOf(f.c.id) >= 0; } return false; });
+}
+function lvList_(t, adm, brief) {
+  const keys = lvMe_(t, adm), me = lvKey_(t, adm), lim = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10), now = vNow_(), d = today_();
+  const all = coll_('live'); let items = Object.keys(all).map(function (k) { return all[k]; }).filter(function (L) { return L && L.id && String(L.at || '').slice(0, 10) >= lim && lvSees_(L, keys, t, adm); });
+  if (brief) items = items.filter(function (L) { return L.st === 'live' || (L.st === 'sched' && String(L.at).slice(0, 10) === d); });
+  items.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  return items.map(function (L) { const o = lvPub_(L, me); o.mine = !!(adm && L.by === 'adm') || !!(t && t.sid && L.by === t.sid); if (o.mine || adm || (t && t.sid && isRole_(t, 'principal'))) { o.att = Object.keys(L.joins || {}).map(function (k) { return { k: k, n: L.joins[k].n, at: L.joins[k].at }; }); o.ackL = Object.keys(L.ack || {}).map(function (k) { return { k: k, n: lvNameOf_(k), at: L.ack[k] }; }); } return o; });
+}
+function lvReqs_(me) { const all = coll_('livereq'), o = { inn: [], out: [] }; Object.keys(all).forEach(function (k) { const R = all[k]; if (!R || !R.id) return; if (R.from === me) o.out.push(R); else if ((R.to || []).indexOf(me) >= 0) o.inn.push(R); }); ['inn', 'out'].forEach(function (z) { o[z].sort(function (a, b) { return b.created - a.created; }); o[z] = o[z].slice(0, 40); }); return o; }
+function lvAct_(a, t, adm) { /* العمليات المشتركة بين المنسوب والطالب وولي الأمر */
+  const me = lvKey_(t, adm), keys = lvMe_(t, adm);
+  if (a.join) { return lock_(function () { const L = get_('live/' + S_(a.join, 40)); if (!L || !lvSees_(L, keys, t, adm)) throw new Error('البث غير متاح لك.'); if (!a.ck && L.by !== (t && t.sid)) throw new Error('أكّد إغلاق المايك والكاميرا أولًا.');
+    L.joins = L.joins || {}; if (!L.joins[me]) { L.joins[me] = { n: lvNameOf_(me), at: vNow_().slice(11, 16), ck: 1 }; put_('live/' + L.id, L); } return { ok: true, room: L.room, url: L.url, plat: L.plat }; }); }
+  if (a.ack) { return lock_(function () { const L = get_('live/' + S_(a.ack, 40)); if (!L || !L.pub || !lvSees_(L, keys, t, adm)) throw new Error('المحضر غير متاح.'); L.ack = L.ack || {}; if (!L.ack[me]) { L.ack[me] = Date.now(); put_('live/' + L.id, L); } return { ok: true }; }); }
+  if (a.req) { limit_('lvr' + me, 15, 3600); const q = a.req, to = (q.to || []).map(function (x) { return S_(x, 40); }).filter(function (x) { return /^(sid:[\w-]+|adm)$/.test(x) || (!(t && (t.role === 's' || t.role === 'p')) && /^(s|p):[\w-]+$/.test(x)); }).slice(0, 40);
+    if (!to.length) throw new Error('اختر من تطلب الاجتماع معه.'); if (t && t.role === 's') throw new Error('طلب الاجتماع لولي الأمر والمنسوبين.');
+    const R = { id: lvId_().slice(0, 12), from: me, fromN: lvNameOf_(me), to: to, toN: to.map(lvNameOf_), title: S_(q.title, 120) || 'طلب اجتماع', note: S_(q.note, 600), pref: S_(q.pref, 60), st: 'new', created: Date.now() };
+    put_('livereq/' + R.id, R); lvNotify_({ id: '' }, '🤝 طلب اجتماع من ' + R.fromN + ': ' + R.title, to.map(function (k) { return k === 'adm' ? 'admin' : k; })); return { ok: true, id: R.id }; }
+  if (a.ans) { return lock_(function () { const R = get_('livereq/' + S_(a.ans.id, 20)); if (!R || (R.to || []).indexOf(me) < 0) throw new Error('الطلب غير متاح.'); if (R.st !== 'new') throw new Error('تمت الإجابة على الطلب سابقًا.');
+    R.st = a.ans.ok ? 'acc' : 'rej'; R.reply = S_(a.ans.reply, 300); R.by = me; R.byN = lvNameOf_(me); R.at = Date.now();
+    if (a.ans.ok) { const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(a.ans.at || '') ? a.ans.at : vNow_().slice(0, 16);
+      const L = { id: lvId_().slice(0, 14), kind: 'mt', title: R.title, note: R.note, by: t && t.sid ? t.sid : 'adm', byN: lvNameOf_(me), plat: 'madar', room: 'Madar-' + lvId_(), at: at, dur: 30, aud: [R.from].concat(R.to.filter(function (k) { return k !== me && k !== 'adm'; })), audN: R.fromN, st: 'sched', joins: {}, ack: {}, notes: [], recs: [], created: Date.now(), req: R.id };
+      put_('live/' + L.id, L); R.live = L.id; lvNotify_(L, '✅ قُبل طلب اجتماعك «' + R.title + '» — الموعد ' + at.replace('T', ' ') + (R.reply ? ' — ' + R.reply : ''), [R.from === 'adm' ? 'admin' : R.from.replace(/^s:/, 'stu:')]); }
+    else lvNotify_({ id: '' }, '❌ اعتذار عن طلب الاجتماع «' + R.title + '»' + (R.reply ? ' — ' + R.reply : ''), [R.from === 'adm' ? 'admin' : R.from.replace(/^s:/, 'stu:')]);
+    put_('livereq/' + R.id, R); return { ok: true }; }); }
+  return null;
+}
+function dLive_(a, t, adm) {
+  if (!t && !adm) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
+  const r0 = lvAct_(a, t, adm); if (r0) return r0;
+  const me = lvKey_(t, adm), big = lvCan_(t, adm);
+  const own = function (id) { const L = get_('live/' + S_(id, 40)); if (!L) throw new Error('غير موجود.'); if (!(adm || (t && L.by === t.sid) || isRole_(t, 'principal'))) throw new Error('للمنظّم فقط.'); return L; };
+  if (a.save && !big) throw new Error('إنشاء البث والاجتماعات للمدير والوكلاء والموجّهين ورائد النشاط ومن يمنحه المدير الصلاحية — ويمكنك «طلب اجتماع».');
+  if (a.save) { return lock_(function () { const q = a.save, isNew = !q.id; const L = isNew ? { id: lvId_().slice(0, 14), by: t && t.sid ? t.sid : 'adm', byN: lvNameOf_(me), st: 'sched', joins: {}, ack: {}, notes: [], recs: [], created: Date.now() } : own(q.id);
+    if (L.st === 'end' && !isNew) throw new Error('انتهى البث، يمكنك تعديل المحضر فقط.');
+    L.kind = q.kind === 'bc' ? 'bc' : 'mt'; L.title = S_(q.title, 140); if (!L.title) throw new Error('اكتب عنوان البث أو الاجتماع.'); L.note = S_(q.note, 800);
+    L.at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q.at || '') ? q.at : vNow_().slice(0, 16); L.dur = Math.max(5, Math.min(240, +q.dur || 45));
+    L.plat = q.plat === 'link' ? 'link' : 'madar'; if (L.plat === 'link') { const u = String(q.url || '').trim(); if (!/^https:\/\/(meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|[\w.-]*zoom\.us|meet\.jit\.si)\//.test(u)) throw new Error('رابط غير مدعوم: Google Meet أو Teams أو Zoom.'); L.url = u.slice(0, 400); L.room = ''; } else { L.room = L.room || ('Madar-' + lvId_()); L.url = ''; }
+    const aud = lvAllowAud_((q.aud || []).map(function (x) { return S_(x, 40); }).filter(function (x) { return /^(tall|sall|pall|(sid|s|p|sc|pc):[\w-]+)$/.test(x); }), t, adm);
+    if (!aud.length) throw new Error('اختر الجمهور المستهدف.'); L.aud = aud.slice(0, 300); L.audN = S_(q.audN, 200);
+    put_('live/' + L.id, L);
+    if (isNew) lvNotify_(L, (L.kind === 'bc' ? '📡 دعوة لبث مباشر: ' : '🎥 دعوة لاجتماع: ') + L.title + ' — ' + L.at.replace('T', ' الساعة ') + ' — من ' + L.byN);
+    return { ok: true, id: L.id }; }); }
+  if (a.start) { return lock_(function () { const L = own(a.start); L.st = 'live'; L.t0 = L.t0 || vNow_().slice(11, 16); put_('live/' + L.id, L); lvNotify_(L, '🔴 ' + (L.kind === 'bc' ? 'بث مباشر' : 'اجتماع') + ' الآن: ' + L.title + ' — ادخل من «البث المباشر» بالمايك والكاميرا مغلقة'); return { ok: true }; }); }
+  if (a.end) { return lock_(function () { const L = own(a.end); L.st = 'end'; L.t1 = vNow_().slice(11, 16); put_('live/' + L.id, L); return { ok: true }; }); }
+  if (a.min) { return lock_(function () { const L = own(a.min.id); L.notes = (a.min.notes || []).map(function (x) { return S_(x, 500); }).filter(Boolean).slice(0, 40);
+    L.recs = (a.min.recs || []).map(function (x) { return { t: S_(x.t, 400), w: S_(x.w, 80), d: /^\d{4}-\d{2}-\d{2}$/.test(x.d || '') ? x.d : '' }; }).filter(function (x) { return x.t; }).slice(0, 30);
+    if (a.min.pub && !L.pub) { L.pub = Date.now(); lvNotify_(L, '📝 صدر محضر «' + L.title + '» — اطّلع على النقاط والتوصيات'); } else if (a.min.unpub) L.pub = 0;
+    put_('live/' + L.id, L); return { ok: true }; }); }
+  if (a.del) { return lock_(function () { const L = own(a.del); del_('live/' + L.id); return { ok: true }; }); }
+  /* قائمة */
+  const out = { items: lvList_(t, adm, !!a.brief), me: me, big: big, can: big };
+  if (a.brief) return out;
+  out.reqs = lvReqs_(me);
+  const cs = classes_(), my = adm || big ? Object.keys(cs) : clsOfTeacher_(t.sid);
+  out.cls = my.filter(function (c) { return cs[c]; }).sort().map(function (c) { return { id: c, n: cs[c].name || c, l: (cs[c].list || []).map(function (x) { return { i: x.i, n: x.n }; }) }; });
+  const sc = coll_('staff'); out.staff = Object.keys(sc).filter(function (k) { return sc[k] && sc[k].name && !sc[k].off; }).map(function (k) { return { id: k, n: sc[k].name }; }).sort(function (x, y) { return x.n.localeCompare(y.n, 'ar'); });
+  return out;
+}
+function stuLive_(t, a) {
+  if (!t || (t.role !== 's' && t.role !== 'p')) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
+  const r0 = lvAct_(a, t, null); if (r0) return r0;
+  const out = { items: lvList_(t, null, !!a.brief), me: lvKey_(t, null) };
+  if (a.brief) return out;
+  if (t.role === 'p') { const f = findStu_(t.st), c = f ? f.c.id : '', T = tt_().t || {}, o = {}; Object.keys(T).forEach(function (k) { const x = T[k]; if (x.sid && (x.w || []).some(function (dd) { return (dd || []).indexOf(c) >= 0; })) o[x.sid] = x.subj || ''; });
+    const sc = coll_('staff'); Object.keys(sc).forEach(function (k) { const s = sc[k]; if (s && (s.roles || []).some(function (r) { return /principal|deputy_students|counselor/.test(r); })) o[k] = o[k] || ((s.roles || []).indexOf('principal') >= 0 ? 'مدير المدرسة' : (s.roles || []).indexOf('counselor') >= 0 ? 'الموجّه الطلابي' : 'وكيل شؤون الطلاب'); });
+    out.staff = Object.keys(o).map(function (k) { return { id: k, n: sname_(k), r: o[k] }; }).filter(function (x) { return x.n; }); out.reqs = lvReqs_(out.me); }
+  return out;
+}
 function lineCfg_() { /* إعداد الطابور: المشرف الأستاذ عبدالوهاب العوسي، والمستثنون حسب توجيه المدير */
   const C = get_('line/cfg'); if (C && C.init) return C; const SS = coll_('staff'); if (!Object.keys(SS).length) return { sup: [], ex: [] };
   const W = function (n) { return nA_(n).split(' ').filter(function (w) { return w && w !== 'بن'; }); }, has = function (w, t) { return w.some(function (x) { return x.indexOf(t) >= 0; }); };
@@ -837,6 +942,7 @@ function dApi_(action, a, t, adm) {
           return { ok: true }; }); }
       const o = [], d0 = today_(); for (let i = -7; i <= 21; i++) { const x = Utilities.formatDate(new Date(new Date(d0 + 'T12:00:00Z').getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd'), P = get_('pre/' + x); if (!P) continue; Object.keys(P).forEach(function (stu) { const f = findStu_(stu); if (f) o.push(Object.assign({ d: x, stu: stu, n0: f.s.n, c: f.c.id }, P[stu])); }); }
       return { list: o, reasons: PRE_R }; }
+    case 'dLive': return dLive_(a, t, adm);
     case 'dMyDay': { /* حصص المعلم اليوم: الحالية والقادمة */
       if (!t || !t.sid) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
       const d = today_(), now = vNow_().slice(11), dw = new Date(d + 'T12:00:00Z').getUTCDay(), c = dcfg_(), T = tt_().t || {}, cs = classes_(), L = [];
