@@ -1070,6 +1070,21 @@ function dExm_(a, t, adm) {
   if (a.absw) { if (!pr && !dep && !isRole_(t, 'counselor')) throw new Error('ليست لديك صلاحية.'); const R = absCount_(), L = absLv_(R.cfg.days), W = get_('absw/main') || {}, cs = classes_(), out = [];
     Object.keys(R.cnt).forEach(function (s) { const n = R.cnt[s]; if (n < L[0][1]) return; const f = findStu_(s); if (!f) return; out.push({ i: s, n: f.s.n, c: f.c.name, d: n, w: W[s] || {} }); }); out.sort(function (p, q) { return q.d - p.d; });
     return { list: out, lv: L, cfg: R.cfg }; }
+  if (a.team || a.teamSave || a.teamAp || a.teamUn) { /* تشكيل الكنترول ولجنة الاختبار */
+    const TM = get_('exm/team') || { members: [], st: 'draft' }, me = t && t.sid ? t.sid : '', S_ = function (v, n) { return String(v == null ? '' : v).slice(0, n); };
+    if (a.teamSave) { if (!pr && !dep) throw new Error('لمدير المدرسة أو الوكيل.'); return lock_(function () { const X = a.teamSave, SF = coll_('staff');
+      const mem = (Array.isArray(X.members) ? X.members : []).slice(0, 60).filter(function (m) { return m && SF[m.sid] && (m.grp === 'ctl' || m.grp === 'com'); }).map(function (m) { return { sid: S_(m.sid, 20), n: (SF[m.sid] || {}).name || '', grp: m.grp, role: S_(m.role, 60) || 'عضو', tasks: (Array.isArray(m.tasks) ? m.tasks : []).map(function (x) { return S_(x, 220).trim(); }).filter(Boolean).slice(0, 14) }; });
+      const N = { members: mem, term: S_(X.term, 80), from: /^\d{4}-\d{2}-\d{2}$/.test(X.from || '') ? X.from : '', to: /^\d{4}-\d{2}-\d{2}$/.test(X.to || '') ? X.to : '', st: 'draft', ap: null, by: me ? sname_(me) : 'مدير المدرسة', at: Date.now(), prev: TM.st === 'ok' ? 1 : (TM.prev || 0) };
+      put_('exm/team', N); return { ok: true }; }); }
+    if (a.teamAp) { if (!pr) throw new Error('الاعتماد لمدير المدرسة.'); return lock_(function () { const N = get_('exm/team'); if (!N || !N.members.length) throw new Error('أضف الأعضاء أولًا.');
+      N.st = 'ok'; N.ap = { by: me ? sname_(me) : 'مدير المدرسة', at: Date.now() }; put_('exm/team', N); put_('exm/teamok', N);
+      const C = get_('exm/cfg') || {}; C.ctl = N.members.filter(function (m) { return m.grp === 'ctl'; }).map(function (m) { return m.sid; }); C.com = N.members.filter(function (m) { return m.grp === 'com'; }).map(function (m) { return m.sid; }); put_('exm/cfg', C);
+      const e = ev_(today_()); N.members.forEach(function (m) { log_(e, 'tabs', '📌 تكليف: ' + m.role + ' في ' + (m.grp === 'ctl' ? 'الكنترول (لجنة التحكم والضبط)' : 'لجنة الاختبار') + (N.term ? ' — ' + N.term : '') + '. مهامك في «الاختبارات» ← «الكنترول واللجان».', ['sid:' + m.sid]); });
+      log_(e, 'circ', '👥 اعتمد مدير المدرسة تشكيل الكنترول ولجنة الاختبار' + (N.term ? ' — ' + N.term : '') + '. الاطلاع والطباعة من «الاختبارات» ← «الكنترول واللجان».', ['all']); put_('ev/' + today_(), e); return { ok: true }; }); }
+    if (a.teamUn) { if (!pr) throw new Error('لمدير المدرسة.'); return lock_(function () { const N = get_('exm/team'); if (N) { N.st = 'draft'; N.ap = null; put_('exm/team', N); } del_('exm/teamok'); return { ok: true }; }); }
+    if (!pr && !dep) { const OK = get_('exm/teamok'); return { team: OK || null, pending: !OK, can: { edit: false, ap: false } }; }
+    return { team: TM, live: !!get_('exm/teamok'), can: { edit: pr || dep, ap: pr }, staff: (pr || dep) ? (function () { const SF = coll_('staff'); return Object.keys(SF).map(function (k) { return { sid: k, n: (SF[k] || {}).name || k }; }).sort(function (p2, q2) { return p2.n < q2.n ? -1 : 1; }); })() : null };
+  }
   if (a.tick) { if (!pr) throw new Error('لمدير المدرسة.'); return lock_(function () { return { sent: absTick_() }; }); }
   const C0 = get_('exm/cfg') || {}, W = etApW_(t, adm); let apq = 0; try { const all = coll_('et'); Object.keys(all).forEach(function (id) { const T = all[id]; if (T && etCanAp_(T, t, adm, T.by === (t && t.sid ? t.sid : 'adm') || adm)) apq++; }); } catch (e) {}
   const out = { cfg: exCfg_(), mysub: t && t.sid ? mySubj_(t.sid) : [], apq: apq, ctl: C0.ctl || [], com: C0.com || [], w: W };
