@@ -197,6 +197,7 @@ function api(action, a) {
     if (action === 'stuLive') return stuLive_(t, a);
     if (action === 'stuProf') return stuProf_(t, a);
     if (action === 'stuQz') return stuQz_(t, a);
+    if (action === 'stuEt') return stuEt_(t, a);
     switch (action) {
       case 'logout':
         logout_(a.tt); logout_(a.ta); return { ok: true };
@@ -1035,6 +1036,136 @@ function dQz_(a, t, adm) { /* إحصائية أسبوعية للموجه وال�
   return out;
 }
 
+
+/* ===================== الاختبارات: تنبيهات الغياب + الاختبارات الإلكترونية ===================== */
+function exCfg_() { const c = get_('exm/cfg') || {}; const y = Number(c.days) || 180; let from = c.from; if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '')) { const d = today_(), yy = Number(d.slice(0, 4)), mm = Number(d.slice(5, 7)); from = (mm >= 8 ? yy : yy - 1) + '-08-01'; } return { days: y, from: from }; }
+function absLv_(days) { return [[5, Math.ceil(days * 0.05)], [8, Math.ceil(days * 0.08)], [10, Math.floor(days * 0.10)]]; }
+function absCount_() { /* أيام الغياب بلا عذر منذ بداية العام: يُعد اليوم غيابًا إذا غاب نصف حصصه المرصودة فأكثر */
+  const C = exCfg_(), m = load_(), okX = {}, cnt = {};
+  Object.keys(m.rows).forEach(function (k) { const pr = k.split('/'); if (pr[0] === 'pex' && pr.length === 2) (m.rows[k].d.list || []).forEach(function (x) { if (x.st === 'ok' && x.d) (okX[pr[1]] = okX[pr[1]] || {})[x.d] = 1; }); });
+  Object.keys(m.rows).forEach(function (k) { const pr = k.split('/'); if (pr[0] !== 'att' || pr.length !== 2 || pr[1] < C.from || pr[1] > today_()) return; const A = m.rows[k].d.c || {};
+    Object.keys(A).forEach(function (c) { const P = A[c], n = Object.keys(P).length, ab = {}; Object.keys(P).forEach(function (p) { const x = P[p].x || {}; Object.keys(x).forEach(function (s) { if (x[s] === 'A') ab[s] = (ab[s] || 0) + 1; }); });
+      Object.keys(ab).forEach(function (s) { if (ab[s] * 2 >= n && !((okX[s] || {})[pr[1]])) cnt[s] = (cnt[s] || 0) + 1; }); }); });
+  return { cnt: cnt, cfg: C };
+}
+function absTick_() {
+  const R = absCount_(), L = absLv_(R.cfg.days), W = get_('absw/main') || {}, e = ev_(today_()); let sent = 0;
+  Object.keys(R.cnt).forEach(function (s) { const n = R.cnt[s]; let top = 0; L.forEach(function (x) { if (n >= x[1]) top = x[0]; }); if (!top) return; const w = W[s] || {}; if (w[top]) return;
+    L.forEach(function (x) { if (x[0] <= top) w[x[0]] = w[x[0]] || today_(); }); W[s] = w; const f = findStu_(s); if (!f) return; const nm = f.s.n, lim = L[2][1];
+    const msg = top === 10 ? '🚨 تنبيه مواظبة عاجل: بلغ غياب ' + nm + ' بدون عذر ' + n + ' يومًا، وهو حد 10% من أيام العام. أي غياب إضافي بدون عذر يترتب عليه الحرمان من دخول الاختبار وإعادة الصف (الإجراءات التنفيذية 4-21).'
+      : '⚠️ تنبيه مواظبة: بلغ غياب ' + nm + ' بدون عذر ' + n + ' أيام (' + top + '% من أيام العام). عند تجاوز ' + lim + ' يومًا بدون عذر يُحرم من دخول الاختبار ويعيد الصف (الإجراءات التنفيذية 4-21).';
+    log_(e, 'abs', msg, ['p:' + s, 'stu:' + s]); sent++; });
+  if (sent) { log_(e, 'abs', '📋 تنبيهات المواظبة: أُرسل ' + sent + ' تنبيهًا لأولياء الأمور اليوم (5% / 8% / 10%).', ['admin', 'view', 'exc']); put_('ev/' + today_(), e); }
+  put_('absw/main', W); return sent;
+}
+function mySubj_(sid) { /* مواد المعلم من سجلات «نور» والجدول */
+  const o = {}, add = function (s, c) { s = String(s || '').trim(); if (!s) return; (o[s] = o[s] || {})[c] = 1; };
+  ((get_('rec/map') || {}).items || []).forEach(function (x) { if (x.sid === sid) add(x.subj, x.cls); });
+  const tt = tt_(); Object.keys(tt.t || {}).forEach(function (k) { const x = tt.t[k]; if (x.sid === sid && x.subj) x.w.forEach(function (d) { d.forEach(function (c) { if (c) add(x.subj, String(c)); }); }); });
+  return Object.keys(o).map(function (s) { return { subj: s, cls: Object.keys(o[s]) }; });
+}
+function dExm_(a, t, adm) {
+  const pr = adm || isRole_(t, 'principal'), dep = isDep_(t, adm);
+  if (a.cfg) { if (!pr) throw new Error('لمدير المدرسة.'); return lock_(function () { const d = Math.max(100, Math.min(260, Number(a.cfg.days) || 180)), f = /^\d{4}-\d{2}-\d{2}$/.test(a.cfg.from || '') ? a.cfg.from : ''; const O = get_('exm/cfg') || {}, ok = function (L) { return (Array.isArray(L) ? L : []).map(function (x) { return String(x).slice(0, 20); }).slice(0, 30); }; put_('exm/cfg', { days: d, from: f, ctl: a.cfg.ctl ? ok(a.cfg.ctl) : (O.ctl || []), com: a.cfg.com ? ok(a.cfg.com) : (O.com || []) }); return { ok: true }; }); }
+  if (a.absw) { if (!pr && !dep && !isRole_(t, 'counselor')) throw new Error('ليست لديك صلاحية.'); const R = absCount_(), L = absLv_(R.cfg.days), W = get_('absw/main') || {}, cs = classes_(), out = [];
+    Object.keys(R.cnt).forEach(function (s) { const n = R.cnt[s]; if (n < L[0][1]) return; const f = findStu_(s); if (!f) return; out.push({ i: s, n: f.s.n, c: f.c.name, d: n, w: W[s] || {} }); }); out.sort(function (p, q) { return q.d - p.d; });
+    return { list: out, lv: L, cfg: R.cfg }; }
+  if (a.tick) { if (!pr) throw new Error('لمدير المدرسة.'); return lock_(function () { return { sent: absTick_() }; }); }
+  const C0 = get_('exm/cfg') || {}, W = etApW_(t, adm); let apq = 0; try { const all = coll_('et'); Object.keys(all).forEach(function (id) { const T = all[id]; if (T && etCanAp_(T, t, adm, T.by === (t && t.sid ? t.sid : 'adm') || adm)) apq++; }); } catch (e) {}
+  const out = { cfg: exCfg_(), mysub: t && t.sid ? mySubj_(t.sid) : [], apq: apq, ctl: C0.ctl || [], com: C0.com || [], w: W };
+  if (W.p) { const S = coll_('staff'); out.staff = Object.keys(S).map(function (k) { return { sid: k, n: (S[k] || {}).name || k }; }).sort(function (p, q) { return p.n < q.n ? -1 : 1; }); }
+  return out;
+}
+/* ---------- الاختبارات الإلكترونية ---------- */
+function etNow_() { return vNow_(); }
+function etState_(T) { const n = etNow_(); return T.st !== 'pub' ? 'draft' : n < T.from ? 'soon' : n <= T.to ? 'open' : 'done'; }
+function etApW_(t, adm) { const C = get_('exm/cfg') || {}, me = t && t.sid; return { p: !!adm || isRole_(t, 'principal'), c: !!me && (C.ctl || []).indexOf(me) >= 0, g: !!me && (C.com || []).indexOf(me) >= 0 }; }
+function etNext_(T) { const A = T.ap || {}; return !A.t ? 't' : !A.c ? 'c' : !A.g ? 'g' : !A.p ? 'p' : ''; }
+function etCanAp_(T, t, adm, own) { if (T.kind !== 'final' || T.st !== 'pub' || etState_(T) !== 'done') return ''; const n = etNext_(T), W = etApW_(t, adm); if (!n) return ''; return (n === 't' && own) || (n === 'c' && (W.c || W.p)) || (n === 'g' && (W.g || W.p)) || (n === 'p' && W.p) ? n : ''; }
+function etRel_(T, my) { if (T.kind === 'final') return !!(T.ap && T.ap.p); if (T.rel === 'manual') return !!T.relOn; if (T.rel === 'now') return !!(my && my.at); return etState_(T) === 'done' || !!T.relOn; }
+function etShuf_(arr, seed) { const o = arr.map(function (x, i) { return i; }); let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0; for (let i = o.length - 1; i > 0; i--) { h = (h * 1103515245 + 12345) >>> 0; const j = h % (i + 1); const x = o[i]; o[i] = o[j]; o[j] = x; } return o; }
+function etGrade_(T, ans) { let got = 0, tot = 0; const per = T.q.map(function (q, i) { const p = Number(q.pts) || 1, v = ans[i]; tot += p; let ok = false;
+    if (q.t === 'mcq') ok = v !== '' && v != null && Number(v) === Number(q.a);
+    else if (q.t === 'tf') ok = v !== '' && v != null && String(v) === String(q.a);
+    else if (q.t === 'num') { const x = Number(String(v).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace('٫', '.')); ok = v !== '' && v != null && !isNaN(x) && Math.abs(x - Number(q.a)) <= (Number(q.tol) || 0) + 1e-9; }
+    if (ok) got += p; return ok ? 1 : 0; });
+  const sc = tot ? Math.round(got / tot * T.max * 4) / 4 : 0; return { sc: sc, got: got, tot: tot, per: per };
+}
+function etPub_(T, seed) { const ord = T.shuf ? etShuf_(T.q, seed) : T.q.map(function (x, i) { return i; });
+  return ord.map(function (i) { const q = T.q[i]; return { i: i, t: q.t, x: q.x, o: q.t === 'mcq' ? q.o : null, pts: q.pts || 1 }; }); }
+function etClean_(x, me, mine) { const S = function (v, n) { return String(v == null ? '' : v).slice(0, n); }, dt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+  const q = (Array.isArray(x.q) ? x.q : []).slice(0, 60).map(function (q) { const t2 = ['mcq', 'tf', 'num'].indexOf(q.t) >= 0 ? q.t : 'mcq', o = { t: t2, x: S(q.x, 1200), pts: Math.max(0.25, Math.min(20, Number(q.pts) || 1)) };
+    if (t2 === 'mcq') { o.o = (Array.isArray(q.o) ? q.o : []).slice(0, 6).map(function (v) { return S(v, 300); }).filter(function (v) { return v.trim(); }); o.a = Math.max(0, Math.min(o.o.length - 1, Number(q.a) || 0)); if (o.o.length < 2) throw new Error('كل سؤال اختيار من متعدد يحتاج خيارين على الأقل.'); }
+    else if (t2 === 'tf') o.a = String(q.a) === 'false' || q.a === false ? 'false' : 'true';
+    else { o.a = Number(q.a); o.tol = Math.max(0, Number(q.tol) || 0); if (isNaN(o.a)) throw new Error('أدخل الإجابة الرقمية الصحيحة.'); }
+    if (!o.x.trim()) throw new Error('يوجد سؤال بلا نص.'); return o; });
+  const cls = (Array.isArray(x.cls) ? x.cls : []).map(function (c) { return S(c, 6); }).filter(function (c) { return mine.indexOf(c) >= 0 || me.any; });
+  const T = { title: S(x.title, 120), subj: S(x.subj, 60), cls: cls, kind: ['short', 'final', 'prac'].indexOf(x.kind) >= 0 ? x.kind : 'short', part: x.part === 'p2' ? 'p2' : 'p1', max: Math.max(1, Math.min(100, Number(x.max) || 20)), from: dt.test(x.from || '') ? x.from : '', to: dt.test(x.to || '') ? x.to : '', dur: Math.max(3, Math.min(240, Number(x.dur) || 20)), rel: ['after', 'now', 'manual'].indexOf(x.rel) >= 0 ? x.rel : 'after', shuf: x.shuf ? 1 : 0, code: /^\d{4}$/.test(x.code || '') ? x.code : '', st: x.st === 'pub' ? 'pub' : 'draft', q: q };
+  if (!T.title) throw new Error('اكتب عنوان الاختبار.'); if (T.st === 'pub') { if (!T.cls.length) throw new Error('اختر فصلًا واحدًا على الأقل.'); if (!T.from || !T.to || T.to <= T.from) throw new Error('حدد وقت البداية والنهاية بشكل صحيح.'); if (!q.length) throw new Error('أضف سؤالًا واحدًا على الأقل.'); }
+  return T;
+}
+function etStus_(T) { const cs = classes_(), o = []; T.cls.forEach(function (c) { ((cs[c] || {}).list || []).forEach(function (s) { o.push({ i: s.i, n: s.n, c: c, cn: (cs[c] || {}).name || c }); }); }); return o; }
+function dEt_(a, t, adm) {
+  if (!t || !t.sid) { if (!adm) throw new Error('للمعلمين.'); }
+  const me = t && t.sid ? t.sid : 'adm', dep = isDep_(t, adm) || adm || isRole_(t, 'principal'), mineCls = adm ? Object.keys(classes_()) : (function () { const o = {}; clsOfTeacher_(me).forEach(function (c) { o[c] = 1; }); mySubj_(me).forEach(function (s) { s.cls.forEach(function (c) { o[c] = 1; }); }); return Object.keys(o); })();
+  const own = function (T) { return T && (T.by === me || adm); };
+  if (a.list) { const all = coll_('et'), out = []; Object.keys(all).forEach(function (id) { const T = all[id]; const W0 = etApW_(t, adm); if (!T || (!own(T) && !((dep || W0.c || W0.g) && T.st === 'pub'))) return; const A = get_('eta/' + id) || {}; out.push({ ap: T.ap || {}, can: etCanAp_(T, t, adm, own(T)), id: id, title: T.title, subj: T.subj, cls: T.cls, kind: T.kind, max: T.max, from: T.from, to: T.to, dur: T.dur, st: etState_(T), nq: T.q.length, by: T.by, byN: T.byN, mine: own(T), done: Object.keys(A).filter(function (k) { return A[k].at; }).length, n: etStus_(T).length, relOn: !!T.relOn, rel: T.rel }); });
+    out.sort(function (p, q) { return (q.from || '') < (p.from || '') ? -1 : 1; }); return { list: out, cls: mineCls, subs: t && t.sid ? mySubj_(t.sid) : [] }; }
+  if (a.get) { const T = get_('et/' + a.get); if (!own(T)) throw new Error('الاختبار لمعلم المادة.'); return { it: Object.assign({ id: a.get }, T) }; }
+  if (a.save) return lock_(function () { const id = a.save.id && /^e[a-z0-9]{6,14}$/.test(a.save.id) ? a.save.id : 'e' + rnd_(10, 'abcdefghijklmnopqrstuvwxyz0123456789'), O = get_('et/' + id);
+    if (O && !own(O)) throw new Error('الاختبار لمعلم المادة.'); if (O && etState_(O) !== 'draft' && etState_(O) !== 'soon' && Object.keys(get_('eta/' + id) || {}).length) throw new Error('بدأ الطلاب هذا الاختبار، لا يمكن تعديله.');
+    const T = etClean_(a.save, { any: adm }, mineCls); T.by = O ? O.by : me; T.byN = O ? O.byN : (t && t.sid ? sname_(t.sid) : 'مدير المدرسة'); T.at = Date.now(); T.relOn = O ? !!O.relOn : false; put_('et/' + id, T);
+    if (T.st === 'pub' && !(O && O.st === 'pub')) { const e = ev_(today_()), aud = []; etStus_(T).forEach(function (s) { aud.push('stu:' + s.i, 'p:' + s.i); }); log_(e, 'rec', '📝 اختبار إلكتروني جديد: «' + T.title + '» — ' + T.subj + ' — يبدأ ' + T.from.replace('T', ' الساعة ') + ' ولمدة ' + T.dur + ' دقيقة.', aud); put_('ev/' + today_(), e); }
+    return { ok: true, id: id }; });
+  if (a.del) return lock_(function () { const T = get_('et/' + a.del); if (!own(T)) throw new Error('الحذف لمعلم المادة.'); if (Object.keys(get_('eta/' + a.del) || {}).length && !a.force) throw new Error('يوجد طلاب أجابوا، أكّد الحذف.'); del_('et/' + a.del); del_('eta/' + a.del); return { ok: true }; });
+  if (a.rel) return lock_(function () { const T = get_('et/' + a.rel.id); if (!own(T)) throw new Error('لمعلم المادة.'); T.relOn = !!a.rel.on; put_('et/' + a.rel.id, T);
+    if (T.relOn) { const e = ev_(today_()), aud = []; etStus_(T).forEach(function (s) { aud.push('stu:' + s.i, 'p:' + s.i); }); log_(e, 'rec', '📊 ظهرت نتيجة «' + T.title + '» — ' + T.subj + '.', aud); put_('ev/' + today_(), e); } return { ok: true }; });
+  if (a.res) { const T = get_('et/' + a.res); const W1 = etApW_(t, adm); if (!T || (!own(T) && !dep && !W1.c && !W1.g)) throw new Error('ليست لديك صلاحية.'); const A = get_('eta/' + a.res) || {}, S = etStus_(T);
+    const rows = S.map(function (s) { const r = A[s.i] || {}; return { i: s.i, n: s.n, c: s.c, cn: s.cn, sc: r.at ? r.sc : null, at: r.at || 0, s: r.s || 0, vis: r.vis || 0, per: r.at ? r.per : null }; });
+    const items = T.q.map(function (q, i) { let ok = 0, n = 0; rows.forEach(function (r) { if (r.per) { n++; ok += r.per[i]; } }); return { x: q.x, t: q.t, pts: q.pts, pc: n ? Math.round(ok / n * 100) : null }; });
+    const recs = ((get_('rec/map') || {}).items || []).filter(function (x) { return (x.sid === me || adm) && T.cls.indexOf(x.cls) >= 0; }).map(function (x) { return { id: x.id, cls: x.cls, subj: x.subj, tpl: x.tpl }; });
+    return { it: { id: a.res, title: T.title, subj: T.subj, kind: T.kind, max: T.max, from: T.from, to: T.to, dur: T.dur, part: T.part, byN: T.byN, st: etState_(T), relOn: !!T.relOn, rel: T.rel, ap: T.ap || {}, can: etCanAp_(T, t, adm, own(T)), next: etNext_(T) }, rows: rows, items: items, recs: recs }; }
+  if (a.ap) return lock_(function () { /* اعتماد نتائج اختبار نهاية الفترة: المعلم ← الكنترول ← لجنة الاختبار ← مدير المدرسة */
+    const ids = Array.isArray(a.ap.ids) ? a.ap.ids : [a.ap.id], done = [], e = ev_(today_()), C = get_('exm/cfg') || {}, nm = t && t.sid ? sname_(t.sid) : 'مدير المدرسة', STG = { t: 'معلم المادة', c: 'الكنترول', g: 'لجنة الاختبار', p: 'مدير المدرسة' };
+    if (a.ap.undo) { const T = get_('et/' + a.ap.id); if (!T || !etApW_(t, adm).p) throw new Error('لمدير المدرسة.'); T.ap = {}; put_('et/' + a.ap.id, T); return { ok: true }; }
+    ids.slice(0, 50).forEach(function (id) { const T = get_('et/' + id); if (!T) return; const st2 = etCanAp_(T, t, adm, own(T)); if (!st2) return; T.ap = T.ap || {}; T.ap[st2] = { by: nm, at: Date.now() };
+      if (st2 === 'p') { /* اعتماد سريع من المدير يُكمل ما قبله */ ['t', 'c', 'g'].forEach(function (k) { if (!T.ap[k]) T.ap[k] = { by: nm + ' (ضمن الاعتماد النهائي)', at: Date.now() }; }); }
+      put_('et/' + id, T); done.push(id); const nx = etNext_(T);
+      if (!nx) { const aud = []; etStus_(T).forEach(function (s) { aud.push('stu:' + s.i, 'p:' + s.i); }); log_(e, 'rec', '📊 اعتُمدت نتيجة «' + T.title + '» — ' + T.subj + '، وتظهر الآن في حسابك.', aud); log_(e, 'rec', '✅ اعتُمدت نتائج «' + T.title + '» نهائيًا وظهرت للطلاب.', ['sid:' + T.by]); }
+      else { const to = nx === 'c' ? (C.ctl || []) : nx === 'g' ? (C.com || []) : [], aud = to.map(function (x) { return 'sid:' + x; }); if (nx === 'p') aud.push('admin'); if (nx === 'p') { const SS = coll_('staff'); Object.keys(SS).forEach(function (k) { if (((SS[k] || {}).roles || []).indexOf('principal') >= 0) aud.push('sid:' + k); }); }
+        log_(e, 'rec', '🗂️ بانتظار اعتمادك (' + STG[nx] + '): نتائج «' + T.title + '» — ' + T.subj + '. اعتمدها ' + STG[st2] + ': ' + nm + '.', aud.length ? aud : ['admin']); } });
+    if (done.length) put_('ev/' + today_(), e); return { ok: true, n: done.length }; });
+  if (a.post) return lock_(function () { /* ترحيل الدرجات إلى «التقويمات التحريرية» في سجل المتابعة */
+    const T = get_('et/' + a.post.id); if (!own(T)) throw new Error('لمعلم المادة.'); const A = get_('eta/' + a.post.id) || {}, M = (get_('rec/map') || {}).items || [];
+    const fmx = Math.max(1, Math.min(60, Number(a.post.fmax) || 20)); let n = 0; const part = a.post.part === 'p2' ? 'p2' : 'p1';
+    (a.post.rids || []).forEach(function (rid) { const it = M.filter(function (x) { return x.id === rid; })[0]; if (!it || (it.sid !== me && !adm) || T.cls.indexOf(it.cls) < 0) return; const D0 = get_('rec/' + rid) || {}; D0[part] = D0[part] || {};
+      ((classes_()[it.cls] || {}).list || []).forEach(function (s) { const r = A[s.i]; if (!r || !r.at) return; const q = D0[part][s.i] || {}; q.wri = Math.round(r.sc / T.max * fmx * 4) / 4; D0[part][s.i] = q; n++; }); D0.at = Date.now(); put_('rec/' + rid, D0); });
+    return { ok: true, n: n }; });
+  throw new Error('طلب غير معروف.');
+}
+function stuEt_(t, a) {
+  if (!t || (t.role !== 's' && t.role !== 'p')) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
+  const f = findStu_(t.st); if (!f) throw new Error('الحساب غير متاح.'); const myc = [f.c.id].concat(extOf_(t.st)), all = coll_('et');
+  const vis = function (T) { return T && T.st === 'pub' && T.cls.some(function (c) { return myc.indexOf(c) >= 0; }); };
+  if (a.list) { const out = []; Object.keys(all).forEach(function (id) { const T = all[id]; if (!vis(T)) return; const my = (get_('eta/' + id) || {})[t.st] || null, rel = etRel_(T, my);
+      out.push({ id: id, title: T.title, subj: T.subj, kind: T.kind, max: T.max, from: T.from, to: T.to, dur: T.dur, nq: T.q.length, st: etState_(T), code: !!T.code, done: !!(my && my.at), started: !!(my && my.s), sc: rel && my && my.at ? my.sc : null, rel: rel, by: T.byN, ap: T.kind === 'final' ? ['t', 'c', 'g', 'p'].filter(function (k) { return (T.ap || {})[k]; }).length : null }); });
+    out.sort(function (p, q) { return p.from < q.from ? 1 : -1; }); return { list: out, now: etNow_(), ms: Date.now() }; }
+  const id = a.start || a.sub || a.rev, T = get_('et/' + id); if (!vis(T)) throw new Error('الاختبار غير متاح.');
+  if (a.rev) { const my = (get_('eta/' + id) || {})[t.st] || null; if (!etRel_(T, my)) throw new Error('لم تظهر النتيجة بعد.'); return { title: T.title, subj: T.subj, max: T.max, sc: my && my.at ? my.sc : null, q: T.q.map(function (q, i) { return { t: q.t, x: q.x, o: q.o || null, a: q.a, tol: q.tol || 0, pts: q.pts, me: my && my.a ? my.a[i] : null, ok: my && my.per ? my.per[i] : 0 }; }) }; }
+  if (t.role !== 's') throw new Error('الاختبار يؤديه الطالب من حسابه.');
+  return lock_(function () { const A = get_('eta/' + id) || {}, my = A[t.st] || {}, st = etState_(T);
+    if (a.start) { if (st !== 'open') throw new Error(st === 'soon' ? 'لم يبدأ وقت الاختبار بعد.' : 'انتهى وقت الاختبار.'); if (my.at) throw new Error('سبق أن سلّمت هذا الاختبار.');
+      if (T.code && String(a.code || '') !== T.code) throw new Error('رمز الدخول غير صحيح — يعلنه المعلم داخل الفصل.');
+      if (!my.s) { my.s = Date.now(); A[t.st] = my; put_('eta/' + id, A); }
+      const wl = Date.parse(T.to + ':59Z') - Date.parse(etNow_() + ':00Z'), left = Math.max(0, Math.min(my.s + T.dur * 60000 - Date.now(), wl));
+      return { q: etPub_(T, t.st + id), left: Math.round(left / 1000), to: T.to, title: T.title, subj: T.subj, max: T.max }; }
+    if (a.sub) { if (my.at) throw new Error('سبق أن سلّمت هذا الاختبار.'); if (!my.s) throw new Error('ابدأ الاختبار أولًا.');
+      const ans = T.q.map(function (q, i) { const v = (a.ans || {})[i]; return v == null ? '' : String(v).slice(0, 40); }), G = etGrade_(T, ans);
+      my.a = ans; my.at = Date.now(); my.sc = G.sc; my.per = G.per; my.vis = Math.min(99, Number(a.vis) || 0); my.late = Date.now() > my.s + T.dur * 60000 + 90000 ? 1 : 0; A[t.st] = my; put_('eta/' + id, A);
+      const rel = etRel_(T, my); return { ok: true, rel: rel, sc: rel ? G.sc : null, max: T.max }; }
+  });
+}
+
 function lineCfg_() { /* إعداد الطابور: المشرف الأستاذ عبدالوهاب العوسي، والمستثنون حسب توجيه المدير */
   const C = get_('line/cfg'); if (C && C.init) return C; const SS = coll_('staff'); if (!Object.keys(SS).length) return { sup: [], ex: [] };
   const W = function (n) { return nA_(n).split(' ').filter(function (w) { return w && w !== 'بن'; }); }, has = function (w, t) { return w.some(function (x) { return x.indexOf(t) >= 0; }); };
@@ -1359,6 +1490,8 @@ function dApi_(action, a, t, adm) {
       return { list: o, reasons: PRE_R }; }
     case 'dLive': return dLive_(a, t, adm);
     case 'dQz': return dQz_(a, t, adm);
+    case 'dEt': return dEt_(a, t, adm);
+    case 'dExm': return dExm_(a, t, adm);
     case 'dMyDay': { /* حصص المعلم اليوم: الحالية والقادمة */
       if (!t || !t.sid) throw new Error('انتهت الجلسة، ادخل مرة أخرى.');
       const d = today_(), now = vNow_().slice(11), dw = new Date(d + 'T12:00:00Z').getUTCDay(), c = dcfg_(), T = tt_().t || {}, cs = classes_(), L = [];
@@ -1372,7 +1505,7 @@ function dApi_(action, a, t, adm) {
       const mask = function (v) { v = String(v || '').replace(/\D/g, ''); return v.length < 6 ? (v ? '••••' : '') : v.slice(0, 2) + '••••' + v.slice(-4); };
       Object.keys(cs).forEach(function (k) { pub[k] = fullPh ? cs[k] : Object.assign({}, cs[k], { list: (cs[k].list || []).map(function (x) { return Object.assign({}, x, { ph: mask(x.ph) }); }) }); });
       const out = { phFull: fullPh, today: today_(), now: nowHM_(), date: d, cls: pub, tt: tt_(), ttmap: get_('ttmap/cfg') || {}, ttc: ttCodes_(), extra: extras_(), wstat: wstat_(), duty: dutyFix_(), cfg: dcfg_(), caps: caps, att: att_(d), ev: Object.assign({}, ev_(d)), types: ABS_TYPES };
-      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {}; out.recm = !!(t && t.sid && ((get_('rec/map') || {}).items || []).some(function (x) { return x.sid === t.sid; })); try { if (CACHE.get('exlT') !== today_()) { exlTick_(); CACHE.put('exlT', today_(), 21600); } } catch (e) {} { const EX = get_('rec/exl'); out.exl = out.recm && EX && EX.iss && (!EX.show || EX.show <= today_()) && !((get_('rec/exack') || {})[t.sid]) ? 1 : 0; } const LCF = lineCfg_(); out.lsup = !!(t && t.sid && LCF.sup.indexOf(t.sid) >= 0); const OPM = (get_('oplan/main') || {}).map || {}; out.opm = !!(t && t.sid && Object.keys(OPM).some(function (k2) { return OPM[k2] === t.sid; }));
+      out.ev.log = feed_(d, audOf_(t, adm)); out.msgt = get_('msgt/main') || {}; out.wa = { on: !!waGet_().token }; out.sevPub = !!((get_('seval/main') || {}).pub || ((get_('seval/main') || {}).plan || {}).pub); out.hours = hoursInfo_(hcfg_()); out.mode = modeToday_(d); out.modes = modes_().filter(function (x) { return x.to >= today_(); }); out.pre = get_('pre/' + d) || {}; out.recm = !!(t && t.sid && ((get_('rec/map') || {}).items || []).some(function (x) { return x.sid === t.sid; })); try { if (CACHE.get('exlT') !== today_()) { exlTick_(); CACHE.put('exlT', today_(), 21600); } } catch (e) {} try { if (CACHE.get('absT') !== today_()) { CACHE.put('absT', today_(), 21600); lock_(absTick_); } } catch (e) {} { const EX = get_('rec/exl'); out.exl = out.recm && EX && EX.iss && (!EX.show || EX.show <= today_()) && !((get_('rec/exack') || {})[t.sid]) ? 1 : 0; } const LCF = lineCfg_(); out.lsup = !!(t && t.sid && LCF.sup.indexOf(t.sid) >= 0); const OPM = (get_('oplan/main') || {}).map || {}; out.opm = !!(t && t.sid && Object.keys(OPM).some(function (k2) { return OPM[k2] === t.sid; }));
       return out;
     }
     case 'dDay': { mustStaff(); const d = okDate_(a.date); const e = Object.assign({}, ev_(d)); e.log = feed_(d, audOf_(t, adm)); return { date: d, att: att_(d), ev: e, now: nowHM_(), today: today_() }; }
@@ -2004,9 +2137,10 @@ function stuMe_(t) {
   const BH = get_('beh/' + t.st) || {}, cf0 = dcfg_(); const beh = { term: cf0.termFrom || '', list: (BH.list || []).filter(function (x) { return x.notify; }).map(function (x) { return { id: x.id, d: x.d, deg: x.deg, cat: x.cat, art: x.art, type: x.type, rep: x.rep, proc: x.proc, ded: x.ded, st: x.st, inv: x.inv || null, ack: x.ack || 0 }; }), dedAll: (BH.list || []).filter(function (x) { return x.st !== 'reported'; }).map(function (x) { return { d: x.d, ded: x.ded || 0 }; }), comp: BH.comp || [], pled: BH.pled || {} };
   const RM = get_('rec/map') || { items: [] }, RCF = get_('rec/cfg') || {}, grd = RCF.hide ? null : RM.items.filter(function (x) { return x.cls === f.c.id || XC.indexOf(x.cls) >= 0; }).map(function (x) { const D0 = get_('rec/' + x.id) || {}; return { subj: x.subj, tpl: x.tpl, p1: (D0.p1 || {})[t.st] || null, p2: (D0.p2 || {})[t.st] || null, fin: (D0.fin || {})[t.st], at: D0.at || 0 }; });
   let lvn = 0; try { const keys = lvMe_(t, null), me = lvKey_(t, null), lim = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), LA = coll_('live'); Object.keys(LA).forEach(function (k) { const L = LA[k]; if (!L || !lvSees_(L, keys, t, null)) return; if (L.st === 'live' || (L.st === 'sched' && String(L.at) >= vNow_().slice(0, 10)) || (L.pub && !(L.ack || {})[me] && String(L.at).slice(0, 10) >= lim)) lvn++; }); } catch (e) {}
+  let etn = 0; try { const myc = [f.c.id].concat(XC), ET = coll_('et'); Object.keys(ET).forEach(function (id) { const T = ET[id]; if (!T || T.st !== 'pub' || !T.cls.some(function (c) { return myc.indexOf(c) >= 0; })) return; const s2 = etState_(T), my = (get_('eta/' + id) || {})[t.st]; if ((s2 === 'open' || s2 === 'soon') && !(my && my.at)) etn++; }); } catch (e) {}
   const SPf = get_('sprof/' + t.st) || {};
   let qzs = null; try { qzs = qzSummary_(t.st); } catch (e) {}
-  return { qzs: qzs, lvn: lvn, sprof: { photo: SPf.photo || '', sig: !!SPf.sig }, grd: grd, mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
+  return { etn: etn, qzs: qzs, lvn: lvn, sprof: { photo: SPf.photo || '', sig: !!SPf.sig }, grd: grd, mode: modeOf_(today_(), 's', f.c.g || gOfCls_(f.c.id)), modes: modes_().filter(function (x) { return x.to >= today_() && x.who !== 't' && (!x.g || !x.g.length || x.g.indexOf(Number(f.c.g || gOfCls_(f.c.id))) >= 0); }), hours: hoursInfo_(hcfg_()), voiceOpen: t.role === 's' && vOpen_(vcfg_()), cleanEval: cleanEvalFor_(t), beh: beh, ann: annFor_(t, false), dism: dism, sched2: c.sched, exc: ex, certs: ce, health: hl, fam: fam, role: t.role, stu: { i: f.s.i, n: f.s.n, p: f.s.p }, cls: { id: f.c.id, name: f.c.name }, sched: sched, times: c.times, today: d0, now: nowHM_(), days: days, feed: feed_(d0, audOf_(t, false)) };
 }
 
 /* ======================= حساب الأسرة ======================= */
